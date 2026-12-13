@@ -75,6 +75,14 @@ Runs stream live to everyone viewing the item.
 The goldfish warns when it would review on the same model that wrote the artifact.
 The Anthropic provider uses strong/mid/fast model tiers and has server-side refusal fallbacks enabled.
 
+### Feedback loop: comment, revise, resolve
+Anyone on the project, viewers included, can comment on any draft (brief, spec, plan, ticket) and quote the
+text the comment is about. Open comments go to the working agents (elephant, scout, builder, scribe) as
+feedback they must address, and to harnesses through MCP `get_work_item`. **Revise with open comments**
+runs the agent on that document. Its new version shows up live, marked as written by an agent.
+People resolve comments; agents never do. The goldfish never sees comments, so its review stays independent.
+Each run lists which comments it was given.
+
 ### Collaboration
 Docs are co-edited live (Yjs over WebSocket, with remote cursors). Saving a version snapshots
 the doc, and the gate checks then look at that version. Boards, threads, presence and run output

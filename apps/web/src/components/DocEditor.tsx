@@ -116,12 +116,12 @@ export function DocEditor({ artifactId, canEdit, projectId, workItemId, onDelete
       </div>
       <ErrorText error={save.error} />
       <div className="flex min-h-0 flex-1">
-        <div className={`min-w-0 flex-1 overflow-auto bg-white ${mode === 'read' ? 'hidden' : ''}`}>
+        <div data-doc-body className={`min-w-0 flex-1 overflow-auto bg-white ${mode === 'read' ? 'hidden' : ''}`}>
           {!synced && <div className="p-4"><Spinner /></div>}
           <div ref={host} className="h-full" />
         </div>
         {mode !== 'edit' && (
-          <div className={`min-w-0 flex-1 overflow-auto p-5 ${mode === 'split' ? 'border-l border-stone-200 bg-stone-50' : 'bg-white'}`}>
+          <div data-doc-body className={`min-w-0 flex-1 overflow-auto p-5 ${mode === 'split' ? 'border-l border-stone-200 bg-stone-50' : 'bg-white'}`}>
             {viewVersion !== null && old.data ? (
               <>
                 <div className="mb-3 flex items-center gap-2 rounded-md bg-amber-50 px-3 py-2 text-sm">Viewing v{viewVersion}<button className="btn ml-auto" onClick={() => setViewVersion(null)}>Back to live</button></div>
@@ -154,18 +154,35 @@ export function DocEditor({ artifactId, canEdit, projectId, workItemId, onDelete
             </ul>
           </aside>
         )}
-        {panel === 'comments' && <Comments artifactId={artifactId} canComment />}
+        {panel === 'comments' && <Comments artifactId={artifactId} canRevise={canEdit} workItemId={workItemId} path={art.data.path} />}
       </div>
     </div>
   );
 }
 
-function Comments({ artifactId, canComment }: { artifactId: string; canComment: boolean }) {
-  const comments = useQuery({ queryKey: ['comments', artifactId], queryFn: () => api<any[]>(`/api/artifacts/${artifactId}/comments`) });
+function Comments({ artifactId, canRevise, workItemId, path }: { artifactId: string; canRevise: boolean; workItemId?: string; path: string }) {
+  // Remember the last text selected in the document, so a comment can quote it
+  // (clicking into the comment box would otherwise clear the selection).
+  const [quote, setQuote] = useState('');
+  useEffect(() => {
+    const onSel = () => {
+      const sel = window.getSelection();
+      const t = sel?.toString().trim();
+      if (!t || !sel?.anchorNode) return;
+      const el = sel.anchorNode instanceof Element ? sel.anchorNode : sel.anchorNode.parentElement;
+      if (el?.closest('[data-doc-body]')) setQuote(t.slice(0, 500));
+    };
+    document.addEventListener('selectionchange', onSel);
+    return () => document.removeEventListener('selectionchange', onSel);
+  }, []);
+  const revise = useMutation({
+    mutationFn: () => api(`/api/work-items/${workItemId}/runs`, { body: { agent: 'elephant', target: path, instructions: `Revise ${path} to address the open comments on it.` } }),
+  });
+const comments = useQuery({ queryKey: ['comments', artifactId], queryFn: () => api<any[]>(`/api/artifacts/${artifactId}/comments`) });
   const [body, setBody] = useState('');
   const add = useMutation({
-    mutationFn: () => api(`/api/artifacts/${artifactId}/comments`, { body: { body, quote: window.getSelection()?.toString() || undefined } }),
-    onSuccess: () => { setBody(''); queryClient.invalidateQueries({ queryKey: ['comments', artifactId] }); },
+    mutationFn: () => api(`/api/artifacts/${artifactId}/comments`, { body: { body, quote: quote || undefined } }),
+    onSuccess: () => { setBody(''); setQuote(''); queryClient.invalidateQueries({ queryKey: ['comments', artifactId] }); },
   });
   const resolve = useMutation({
     mutationFn: (c: { id: string; resolved: boolean }) => api(`/api/comments/${c.id}`, { method: 'PATCH', body: { resolved: !c.resolved } }),
@@ -174,7 +191,16 @@ function Comments({ artifactId, canComment }: { artifactId: string; canComment: 
   return (
     <aside className="flex w-72 shrink-0 flex-col border-l border-stone-200 bg-white">
       <div className="flex-1 space-y-3 overflow-auto p-3">
-        {comments.data?.length === 0 && <p className="text-sm text-stone-400">No comments. Select text in the preview to quote it.</p>}
+        {comments.data?.length === 0 && <p className="text-sm text-stone-400">No comments yet. Select text in the document to quote it. Open comments are given to agents as feedback; only people resolve them.</p>}
+        {workItemId && canRevise && (comments.data?.filter((c) => !c.resolved).length ?? 0) > 0 && (
+          <div className="rounded-md bg-amber-50 p-2 text-xs text-amber-900">
+            <button className="btn w-full justify-center" disabled={revise.isPending || revise.isSuccess} onClick={() => revise.mutate()}>
+              <Bot size={13} />{revise.isSuccess ? 'Revising… new version appears here' : `Revise with ${comments.data!.filter((c) => !c.resolved).length} open comment(s)`}
+            </button>
+            <p className="mt-1">The agent writes a new version; check it, then resolve what was addressed.</p>
+            <ErrorText error={revise.error} />
+          </div>
+        )}
         {comments.data?.map((c) => (
           <div key={c.id} className={`rounded-md border p-2 text-sm ${c.resolved ? 'border-stone-100 opacity-60' : 'border-stone-200'}`}>
             <div className="mb-1 flex items-center gap-1.5 text-xs text-stone-500"><Avatar name={c.user_name ?? '?'} size={16} />{c.user_name}<span className="ml-auto">{timeAgo(c.created_at)}</span></div>
@@ -184,8 +210,9 @@ function Comments({ artifactId, canComment }: { artifactId: string; canComment: 
           </div>
         ))}
       </div>
-      {canComment && (
+      {(
         <form className="border-t border-stone-200 p-2" onSubmit={(e) => { e.preventDefault(); if (body.trim()) add.mutate(); }}>
+          {quote && <div className="mb-1 flex items-start gap-1 border-l-2 border-amber-300 pl-2 text-xs text-stone-500"><span className="line-clamp-3 flex-1">{quote}</span><button type="button" onClick={() => setQuote('')} aria-label="Remove quote">×</button></div>}
           <textarea className="input" rows={2} value={body} onChange={(e) => setBody(e.target.value)} placeholder="Comment…" />
           <button className="btn btn-primary mt-1 w-full justify-center" disabled={!body.trim()}>Comment</button>
         </form>

@@ -6,6 +6,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { z } from 'zod';
+import { openFeedback, formatFeedback, FEEDBACK_RULES } from './feedback.ts';
 import { sql } from './db.ts';
 import { membership, type User } from './auth.ts';
 import { getOrCreateArtifact, resolvePath, writeVersion } from './artifacts.ts';
@@ -55,11 +56,13 @@ function buildServer(user: User) {
     const docs = await sql`select path, version, content from artifacts where work_item_id = ${w.id} order by path`;
     const parentDocs = w.parent_id ? await sql`select 'parent/' || path as path, version, content from artifacts where work_item_id = ${w.parent_id} and path in ('spec.md','examples.md','ux.md')` : [];
     const glossary = await sql`select content from artifacts where project_id = ${w.project_id} and work_item_id is null and path = 'GLOSSARY.md'`;
+    const feedback = await openFeedback(w.id);
     return text([
       `# ${key}: ${w.title}`, `Flow ${w.flow_key} · tier ${w.tier} · stage ${w.stage}`, w.summary,
       '\n## Steps', ...flow.steps.map((s) => `- [${st.get(s.id) ?? 'todo'}] ${s.id}: ${s.title}${s.skill ? ` (skill ${s.skill}, agent ${s.agent})` : ''}${s.artifact ? ` -> ${s.artifact}` : ''}`),
       ...[...docs, ...parentDocs].map((d) => `\n<document path="${d.path}" version="${d.version}">\n${d.content}\n</document>`),
       glossary[0] ? `\n<document path="GLOSSARY.md">\n${glossary[0].content}\n</document>` : '',
+      feedback.length ? `\n## Open human feedback\n${FEEDBACK_RULES}\n${formatFeedback(feedback)}` : '',
     ].join('\n'));
   });
 

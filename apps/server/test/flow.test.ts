@@ -174,4 +174,34 @@ describe('behave core loop', () => {
     expect(res.body).toContain('Offline mode');
     expect(pmUserId).toBeTruthy();
   });
+
+  it('open comments reach working agents and harnesses, never the goldfish', async () => {
+    const d = await call('po', 'GET', `/api/work-items/${itemId}`);
+    const brief = d.body.artifacts.find((a: { path: string }) => a.path === 'brief.md');
+    const c = await call('dev', 'POST', `/api/artifacts/${brief.id}/comments`, { body: 'Say who loses data today.', quote: 'Problem' });
+    expect(c.status).toBe(200);
+
+    const r = await call('po', 'POST', `/api/work-items/${itemId}/runs`, { agent: 'elephant', target: 'brief.md', instructions: 'Address the comments.' });
+    await waitFor(async () => (await call('po', 'GET', `/api/runs/${r.body.id}`)).body.status !== 'running');
+    const run = (await call('po', 'GET', `/api/runs/${r.body.id}`)).body;
+    expect(run.context.feedback).toEqual([expect.objectContaining({ path: 'brief.md', author: 'Dana Dev' })]);
+    expect(run.output).toContain('Say who loses data today.');
+
+    const g = await call('po', 'POST', `/api/work-items/${itemId}/runs`, { stepId: 'review-brief' });
+    await waitFor(async () => (await call('po', 'GET', `/api/runs/${g.body.id}`)).body.status !== 'running');
+    expect((await call('po', 'GET', `/api/runs/${g.body.id}`)).body.context.feedback).toEqual([]);
+
+    const t = await call('dev', 'POST', '/api/auth/tokens', { name: 'copilot' });
+    const res = await app.inject({
+      method: 'POST', url: '/mcp',
+      headers: { authorization: `Bearer ${t.body.token}`, accept: 'application/json, text/event-stream', 'content-type': 'application/json' },
+      payload: { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'get_work_item', arguments: { key: 'BEH-1' } } },
+    });
+    expect(res.body).toContain('Say who loses data today.');
+
+    // Resolved comments stop being sent.
+    await call('po', 'PATCH', `/api/comments/${c.body.id}`, { resolved: true });
+    const r2 = await call('po', 'POST', `/api/work-items/${itemId}/runs`, { agent: 'elephant', target: 'brief.md' });
+    expect(r2.body.context.feedback).toEqual([]);
+  });
 });

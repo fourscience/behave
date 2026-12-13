@@ -35,7 +35,7 @@ export type Run = {
   status: 'queued' | 'running' | 'succeeded' | 'failed'; verdict: string | null; error: string | null; created_at: string; finished_at: string | null;
   artifact_id: string | null; artifact_path?: string; output?: string; created_by_name?: string; work_item_number?: number; work_item_title?: string;
   tokens_in: number | null; tokens_out: number | null;
-  context: { documents: { path: string; version: number | null; chars: number }[]; excluded: string[]; thread: number; warnings: string[]; target?: string; policy: { sees: string; never: string } };
+  context: { documents: { path: string; version: number | null; chars: number }[]; excluded: string[]; thread: number; feedback?: { id: string; path: string; author: string }[]; warnings: string[]; target?: string; policy: { sees: string; never: string } };
 };
 export type Meta = {
   roles: Role[]; agents: string[]; stages: string[];

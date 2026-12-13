@@ -310,6 +310,7 @@ export function RunCard({ run, open: initiallyOpen }: { run: Run; open?: boolean
             <div className="label">Context it saw</div>
             <ul className="space-y-0.5">{run.context?.documents?.map((d) => <li key={d.path} className="font-mono">{d.path}{d.version ? ` v${d.version}` : ''}</li>)}</ul>
             {run.context?.thread > 0 && <p className="mt-1">+ {run.context.thread} thread messages</p>}
+            {!!run.context?.feedback?.length && <p className="mt-1">+ {run.context.feedback!.length} open comment(s) from {[...new Set(run.context.feedback!.map((f) => f.author))].join(', ')}</p>}
             {run.context?.excluded?.length > 0 && <><div className="label mt-3">Withheld</div><ul className="space-y-0.5 text-stone-500">{run.context.excluded.map((d) => <li key={d} className="font-mono"><Lock size={10} className="inline" /> {d}</li>)}</ul></>}
             {run.artifact_path && <p className="mt-3">Wrote <span className="font-mono">{run.artifact_path}</span></p>}
             {(run.tokens_in ?? 0) > 0 && <p className="mt-1 text-stone-500">{run.tokens_in} in / {run.tokens_out} out tokens</p>}
