@@ -1,5 +1,5 @@
 import { sql } from './db.ts';
-import { stageOfSteps, type FlowDef, type FlowStep } from './domain.ts';
+import { STAGES, stageOfSteps, type FlowDef, type FlowStep } from './domain.ts';
 import { publish } from './hub.ts';
 import { getFlow } from './library.ts';
 import { getOrCreateArtifact, resolvePath, slugify, writeVersion } from './artifacts.ts';
@@ -78,10 +78,22 @@ export async function stepStatuses(workItemId: string) {
   return new Map(rows.map((r) => [r.step_id, r.status]));
 }
 
+/** Flows can gain steps after an item was created (a new built-in, a project customization): add their rows. */
+async function ensureSteps(workItemId: string, flow: FlowDef) {
+  for (const step of flow.steps) {
+    await sql`insert into work_item_steps (work_item_id, step_id, status) values (${workItemId}, ${step.id}, 'todo') on conflict do nothing`;
+    if (step.kind === 'gate' && step.gate) {
+      const [g] = await sql`select 1 from gates where work_item_id = ${workItemId} and step_id = ${step.id}`;
+      if (!g) await sql`insert into gates (work_item_id, step_id, gate_key) values (${workItemId}, ${step.id}, ${step.gate.key})`;
+    }
+  }
+}
+
 /** Derive the stage from step progress; finish parents when all slices are done. */
 export async function recompute(workItemId: string) {
   const w = await getWorkItem(workItemId);
   const flow = await getFlow(w.project_id, w.flow_key);
+  await ensureSteps(w.id, flow);
   const statuses = await stepStatuses(w.id);
   for (const step of flow.steps) {
     if (step.kind !== 'build' || statuses.get(step.id) === 'done') continue;
@@ -119,8 +131,10 @@ export async function setStepStatus(w: WorkItem, step: FlowStep, status: 'todo' 
 
 /** Board drag. Moving forward requires every gate on the way to be approved; non-gate steps are skipped or completed. */
 export async function moveToStage(w: WorkItem, flow: FlowDef, target: string, userId: string) {
-  const order = ['discover', 'shape', 'specify', 'plan', 'build', 'release', 'learn', 'done'];
+  const order: readonly string[] = STAGES;
   const ti = order.indexOf(target);
+  // Dragging back from verify into build is an iteration: reopen the noon loop with a reason.
+  if (target === 'build' && w.stage === 'verify') return iterate(w, flow, 'Moved back to build on the board.', userId);
   if (ti < 0) throw httpError(400, 'Unknown stage');
   if (!flow.steps.some((s) => order.indexOf(s.stage) >= ti) && target !== 'done') throw httpError(400, `The ${flow.name} flow has no ${target} stage`);
   const statuses = await stepStatuses(w.id);
@@ -181,4 +195,44 @@ export async function createSlices(w: WorkItem, userId: string) {
     created.push(await createWorkItem({ projectId: w.project_id, userId, title: s.title, flowKey: 'flow-lite', parentId: w.id, initialDocs: { 'ticket.md': ticket } }));
   }
   return created;
+}
+
+/**
+ * Iterate: verification found a problem, so noon starts again. Build and verify steps reopen,
+ * verify-stage gates go back to pending, the iteration count goes up, and the reason is appended
+ * to iterations.md, which the builder reads. When the build step is fed by slices, a fix slice is added.
+ */
+export async function iterate(w: WorkItem, flow: FlowDef, reason: string, userId: string, by?: string) {
+  const noon = flow.steps.filter((s) => s.stage === 'build' || s.stage === 'verify');
+  if (!noon.some((s) => s.stage === 'build')) throw httpError(400, `The ${flow.name} flow has no build stage to iterate on`);
+  if (w.status === 'done' || w.status === 'dropped') throw httpError(409, 'This work item is closed');
+  if (STAGES.indexOf(w.stage as never) < STAGES.indexOf('build')) throw httpError(409, 'Nothing has been built yet: iterate once the work reaches build or verify');
+  const [{ iteration }] = await sql<{ iteration: number }[]>`update work_items set iteration = iteration + 1, updated_at = now() where id = ${w.id} returning iteration`;
+  for (const s of noon) {
+    if (s.kind === 'gate') {
+      await sql`delete from gate_signoffs where gate_id in (select id from gates where work_item_id = ${w.id} and step_id = ${s.id})`;
+      await sql`update gates set status = 'pending', decided_at = null, decided_by = null where work_item_id = ${w.id} and step_id = ${s.id}`;
+    }
+    await sql`update work_item_steps set status = 'todo', note = ${`iteration ${iteration}`}, updated_by = ${userId}, updated_at = now() where work_item_id = ${w.id} and step_id = ${s.id}`;
+  }
+  const [review] = await sql`select path, version from artifacts where work_item_id = ${w.id} and path = 'review/verify.md'`;
+  const log = await getOrCreateArtifact(w.project_id, w.id, 'iterations.md', userId, '# Iterations\n\nWhy noon went around again. The builder reads this file.\n');
+  const [cur] = await sql`select content from artifacts where id = ${log.id}`;
+  const entry = [
+    `## Iteration ${iteration} (${new Date().toISOString().slice(0, 10)})${by ? ` — sent back by ${by}` : ''}`,
+    reason.trim(),
+    review ? `\nEvidence: \`review/verify.md\` v${review.version}` : '',
+  ].join('\n');
+  await writeVersion(log.id, `${cur.content.trimEnd()}\n\n${entry}\n`, { userId, source: 'human', note: `iteration ${iteration}` });
+
+  const kids = await sql`select 1 from work_items where parent_id = ${w.id} and status <> 'dropped' limit 1`;
+  if (kids.length) {
+    const title = `Iteration ${iteration}: ${reason.trim().split('\n')[0].slice(0, 80)}`;
+    await createWorkItem({
+      projectId: w.project_id, userId, title, flowKey: 'flow-lite', tier: 'lite', parentId: w.id,
+      initialDocs: { 'ticket.md': `# Ticket: ${title}\n\nParent: #${w.number} ${w.title}\n\n## Why\n${reason.trim()}\n\n## Acceptance\n- Given ...\n- When ...\n- Then ...\n` },
+    });
+  }
+  await logActivity({ projectId: w.project_id, workItemId: w.id, userId, action: 'work_item.iterated', summary: `sent #${w.number} back to build (iteration ${iteration}): ${reason.trim().slice(0, 120)}` });
+  return recompute(w.id);
 }

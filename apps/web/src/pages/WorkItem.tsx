@@ -13,6 +13,7 @@ import { useItems } from './Board.tsx';
 import type { FlowStep, Gate, Role, Run, WorkItem } from '../lib/types.ts';
 import { Avatar, Empty, ErrorText, Markdown, Modal, PHASE_STYLE, RoleChip, Spinner, StageBadge, Tabs, timeAgo, VerdictBadge, ROLE_LABEL } from '../components/ui.tsx';
 import { DocEditor } from '../components/DocEditor.tsx';
+import { IterateButton } from '../components/Iterate.tsx';
 import { NewWorkItem } from '../components/NewWorkItem.tsx';
 import { CopyBlock } from './Profile.tsx';
 import { ActivityList } from './ActivityPage.tsx';
@@ -158,6 +159,7 @@ function Header({ w, canEdit, presence }: { w: WorkItem; canEdit: boolean; prese
         <input aria-label="Title" className="min-w-64 flex-1 rounded border border-transparent bg-transparent px-1 text-lg font-semibold hover:border-stone-200 focus:border-stone-400 focus:outline-none" value={title} disabled={!canEdit}
           onChange={(e) => setTitle(e.target.value)} onBlur={() => title !== w.title && title.trim() && patch.mutate({ title })} />
         <StageBadge stage={w.stage} />
+        {w.iteration > 1 && <span className="chip bg-sky-100 text-sky-800" title="Times noon went around: build, verify, back to build">iteration {w.iteration}</span>}
         <span className="chip bg-stone-100 text-stone-700">{w.flow.name} flow</span>
         <select className="input w-auto py-1 text-xs" value={w.tier} disabled={!canEdit} onChange={(e) => patch.mutate({ tier: e.target.value })} aria-label="Tier">
           <option value="lite">tier lite</option><option value="standard">tier standard</option><option value="risky">tier risky</option>
@@ -167,6 +169,7 @@ function Header({ w, canEdit, presence }: { w: WorkItem; canEdit: boolean; prese
           {members.data?.members.map((m: { id: string; name: string }) => <option key={m.id} value={m.id}>{m.name}</option>)}
         </select>
         {w.status === 'done' && <span className="chip bg-emerald-100 text-emerald-800">done</span>}
+        {canEdit && w.status === 'active' && ['verify', 'release', 'learn'].includes(w.stage) && w.flow.steps.some((s) => s.stage === 'build') && <IterateButton workItemId={w.id} title={`${key}-${w.number}`} />}
         {w.status === 'dropped' ? <button className="btn text-xs" onClick={() => patch.mutate({ status: 'active' })}>Restore</button>
           : canEdit && <button className="btn btn-ghost text-xs text-stone-500" onClick={() => confirm('Drop this work item? Dropping is a valid outcome.') && patch.mutate({ status: 'dropped' })}>Drop</button>}
       </div>
@@ -313,6 +316,9 @@ export function RunCard({ run, open: initiallyOpen }: { run: Run; open?: boolean
             {!!run.context?.feedback?.length && <p className="mt-1">+ {run.context.feedback!.length} open comment(s) from {[...new Set(run.context.feedback!.map((f) => f.author))].join(', ')}</p>}
             {run.context?.excluded?.length > 0 && <><div className="label mt-3">Withheld</div><ul className="space-y-0.5 text-stone-500">{run.context.excluded.map((d) => <li key={d} className="font-mono"><Lock size={10} className="inline" /> {d}</li>)}</ul></>}
             {run.artifact_path && <p className="mt-3">Wrote <span className="font-mono">{run.artifact_path}</span></p>}
+            {run.work_item_id && run.agent === 'goldfish' && run.mode?.includes('verify') && ['FAIL', 'NO-GO'].includes(run.verdict ?? '') && (
+              <div className="mt-3"><IterateButton workItemId={run.work_item_id} title="verification failed" defaultReason={`Goldfish verify: ${run.verdict}. Findings in ${run.artifact_path ?? 'review/verify.md'}.\n\nWhat must change:\n- `} /></div>
+            )}
             {(run.tokens_in ?? 0) > 0 && <p className="mt-1 text-stone-500">{run.tokens_in} in / {run.tokens_out} out tokens</p>}
           </div>
         </div>
@@ -326,7 +332,7 @@ function HarnessHandoff({ w, step }: { w: WorkItem; step: FlowStep }) {
   const [h, setH] = useState<'claude' | 'copilot' | 'any'>('claude');
   const ref = `${key}-${w.number}`;
   const prompt = `Work on ${ref} in Behave (MCP server "behave").
-1. Call get_work_item ${ref} and get_skill ${key} ${step.skill ?? 'tdd-cycle'}. Read the ticket, examples and glossary.
+1. Call get_work_item ${ref} and get_skill ${key} ${step.skill ?? 'tdd-cycle'}. Read the ticket, examples and glossary${w.iteration > 1 ? `, and iterations.md: this is iteration ${w.iteration}, fix what it says first` : ''}.
 2. Follow the skill: do-less first, then ${step.skill ?? 'tdd-cycle'} - one failing test at a time, never delete or weaken a test.
 3. Open a pull request whose title starts with "${ref}:".
 4. write_artifact ${ref} ${step.artifact ?? 'build.md'}: what changed, which examples are covered, what you skipped, open risks.

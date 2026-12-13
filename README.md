@@ -34,15 +34,28 @@ in **Settings** later.
 
 ## How it works
 
-### Lifecycle: sunrise → noon → sunset → midnight
+### Lifecycle: sunrise → morning → noon → sunset → midnight
 | Phase | Stages | Question |
 |---|---|---|
 | Sunrise | discover, shape | Is it worth doing? |
-| Noon | specify, plan, build | What exactly, and in which slices? |
+| Morning | specify, plan | What exactly, and in which slices? |
+| Noon | build, verify | Does it hold? If not, iterate. |
 | Sunset | release, learn | Did it ship safely, and did it work? |
 | Midnight | done | What did we learn about the system? (retro, drift) |
 
 The **board** shows the stages as columns. A card can't be dragged past a gate that isn't approved.
+
+**Noon is a loop.** Work goes from build to verify, and back to build whenever it doesn't hold.
+These send it back:
+- a rejection at the merge gate (G3),
+- **Send back to build** on the item, or on a failed goldfish verification,
+- dragging the card from verify back to build.
+
+Each of these asks for a reason, except a G3 rejection, which uses the rejection comment.
+Each time, build and verify reopen, the merge gate goes back to pending, the iteration count goes up,
+and the reason is appended to `iterations.md`. The builder reads that file on its next run; MCP shows the iteration
+to coding tools. For a feature that was split into slices, the finished slices stay done and a new
+"Iteration N" fix slice is added instead.
 
 ### Flows
 Built-in flows come from the toolkit: `flow-lite`, `flow-feature`, `flow-bug`, `flow-migrate`,

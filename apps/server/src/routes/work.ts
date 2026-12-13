@@ -4,7 +4,7 @@ import { sql } from '../db.ts';
 import { httpError, projectIdFromKey, requireProject } from '../auth.ts';
 import { AGENTS, PHASES, ROLES, STAGES, GATES } from '../domain.ts';
 import { getFlow } from '../library.ts';
-import { createSlices, createWorkItem, getWorkItem, moveToStage, recompute, setStepStatus } from '../workitems.ts';
+import { createSlices, createWorkItem, getWorkItem, iterate, moveToStage, recompute, setStepStatus } from '../workitems.ts';
 import { gateChecks, gatesForItem, signGate } from '../gates.ts';
 import { CONTEXT_POLICY, startRun } from '../agents/runner.ts';
 import { publish } from '../hub.ts';
@@ -105,6 +105,14 @@ export function workRoutes(app: FastifyInstance) {
     const { w, user } = await loadItem(req, (req.params as { id: string }).id, 'editor');
     const { stage } = z.object({ stage: z.string() }).parse(req.body);
     return moveToStage(w, await getFlow(w.project_id, w.flow_key), stage, user.id);
+  });
+
+  // Noon loop: send the work back from verify to build with a reason everyone (and the builder) can read.
+  app.post('/api/work-items/:id/iterate', async (req) => {
+    const { w, user, member } = await loadItem(req, (req.params as { id: string }).id, 'editor');
+    const { reason } = z.object({ reason: z.string().trim().min(3, 'Say why it goes back') }).parse(req.body);
+    const roles = member?.roles?.length ? ` (${member.roles.join('/').toUpperCase()})` : '';
+    return iterate(w, await getFlow(w.project_id, w.flow_key), reason, user.id, `${user.name}${roles}`);
   });
 
   app.post('/api/work-items/:id/slices', async (req) => {

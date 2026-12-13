@@ -58,7 +58,7 @@ function buildServer(user: User) {
     const glossary = await sql`select content from artifacts where project_id = ${w.project_id} and work_item_id is null and path = 'GLOSSARY.md'`;
     const feedback = await openFeedback(w.id);
     return text([
-      `# ${key}: ${w.title}`, `Flow ${w.flow_key} · tier ${w.tier} · stage ${w.stage}`, w.summary,
+      `# ${key}: ${w.title}`, `Flow ${w.flow_key} · tier ${w.tier} · stage ${w.stage}${w.iteration > 1 ? ` · iteration ${w.iteration} (read iterations.md)` : ""}`, w.summary,
       '\n## Steps', ...flow.steps.map((s) => `- [${st.get(s.id) ?? 'todo'}] ${s.id}: ${s.title}${s.skill ? ` (skill ${s.skill}, agent ${s.agent})` : ''}${s.artifact ? ` -> ${s.artifact}` : ''}`),
       ...[...docs, ...parentDocs].map((d) => `\n<document path="${d.path}" version="${d.version}">\n${d.content}\n</document>`),
       glossary[0] ? `\n<document path="GLOSSARY.md">\n${glossary[0].content}\n</document>` : '',

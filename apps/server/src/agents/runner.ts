@@ -19,7 +19,7 @@ type Doc = { path: string; content: string; version?: number };
 export const CONTEXT_POLICY: Record<AgentName, { sees: string; never: string; thread: boolean; writes: boolean }> = {
   elephant: { sees: 'every artifact of the work item, the glossary, ADR titles and the thread', never: '-', thread: true, writes: true },
   scout: { sees: 'glossary, ADRs and the work item artifacts (read-only research)', never: 'the thread', thread: false, writes: true },
-  builder: { sees: 'its ticket, the parent spec and examples, the glossary', never: 'the thread, other slices, reviews', thread: false, writes: true },
+  builder: { sees: 'its ticket, the parent spec and examples, the glossary, and why earlier iterations were sent back (iterations.md)', never: 'the thread, other slices, reviews', thread: false, writes: true },
   goldfish: { sees: 'only the artifacts under review, the glossary, ADRs and (verify) the PR diff', never: "the author's thread, plans, handoffs, build notes, earlier reviews, human comments", thread: false, writes: true },
   scribe: { sees: 'all artifacts and the activity log (facts only)', never: 'the thread', thread: false, writes: true },
 };
@@ -50,7 +50,7 @@ async function buildContext(agent: AgentName, w: WorkItem | null, projectId: str
       docs.push(...glossary, ...project.filter((d) => d.path.startsWith('docs/adr/')), ...mine);
       break;
     case 'builder': {
-      const wanted = new Set(['ticket.md', 'report.md', 'debug-log.md', 'spec.md', 'examples.md', target ?? '']);
+      const wanted = new Set(['ticket.md', 'report.md', 'debug-log.md', 'spec.md', 'examples.md', 'iterations.md', target ?? '']);
       docs.push(...glossary, ...mine.filter((d) => wanted.has(d.path)));
       excluded.push(...mine.filter((d) => !wanted.has(d.path)).map((d) => d.path));
       if (w.parent_id) {

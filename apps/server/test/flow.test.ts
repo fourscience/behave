@@ -204,4 +204,58 @@ describe('behave core loop', () => {
     const r2 = await call('po', 'POST', `/api/work-items/${itemId}/runs`, { agent: 'elephant', target: 'brief.md' });
     expect(r2.body.context.feedback).toEqual([]);
   });
+
+  it('lifecycle: morning holds specify and plan, noon holds build and verify', async () => {
+    const meta = (await call('po', 'GET', '/api/meta')).body;
+    expect(meta.phases.map((p: { key: string }) => p.key)).toEqual(['sunrise', 'morning', 'noon', 'sunset', 'midnight']);
+    expect(meta.phases.find((p: { key: string }) => p.key === 'morning').stages).toEqual(['specify', 'plan']);
+    expect(meta.phases.find((p: { key: string }) => p.key === 'noon').stages).toEqual(['build', 'verify']);
+  });
+
+  it('noon loops: a rejected G3 sends the work back to build with the reason for the builder', async () => {
+    const w = (await call('dev', 'POST', '/api/projects/BEH/work-items', { title: 'Retry button', flow_key: 'flow-lite' })).body;
+    expect(w.stage).toBe('plan');
+    await call('dev', 'POST', `/api/work-items/${w.id}/steps/ticket`, { status: 'done' });
+    const built = await call('dev', 'POST', `/api/work-items/${w.id}/steps/build`, { status: 'done' });
+    expect(built.body.stage).toBe('verify');
+    const v = await call('dev', 'POST', `/api/work-items/${w.id}/runs`, { stepId: 'verify' });
+    await waitFor(async () => (await call('dev', 'GET', `/api/runs/${v.body.id}`)).body.status !== 'running');
+
+    const rej = await call('dev', 'POST', `/api/work-items/${w.id}/gates/g3`, { role: 'dev', decision: 'reject', comment: 'No test for the offline case.' });
+    expect(rej.body.status).toBe('iterated');
+    const after = (await call('dev', 'GET', `/api/work-items/${w.id}`)).body;
+    expect(after.stage).toBe('build');
+    expect(after.iteration).toBe(2);
+    expect(after.gates.find((g: { step_id: string }) => g.step_id === 'g3')).toMatchObject({ status: 'pending', signoffs: [] });
+    const log = after.artifacts.find((a: { path: string }) => a.path === 'iterations.md');
+    const content = (await call('dev', 'GET', `/api/artifacts/${log.id}`)).body.content;
+    expect(content).toContain('## Iteration 2');
+    expect(content).toContain('No test for the offline case.');
+
+    const b = await call('dev', 'POST', `/api/work-items/${w.id}/runs`, { stepId: 'build' });
+    expect(b.body.context.documents.map((d: { path: string }) => d.path)).toContain('iterations.md');
+  });
+
+  it('iterating a sliced feature adds a fix slice instead of reopening finished slices', async () => {
+    expect((await call('dev', 'POST', `/api/work-items/${itemId}/iterate`, { reason: 'too early' })).status).toBe(409);
+    // A feature whose slices are built: everything up to verify is done and its gates approved.
+    const f = (await call('po', 'POST', '/api/projects/BEH/work-items', { title: 'Sync engine', flow_key: 'flow-feature' })).body;
+    const kid = (await call('po', 'POST', '/api/projects/BEH/work-items', { title: 'Slice 1', flow_key: 'flow-lite', parent_id: f.id })).body;
+    await sql`update work_items set status = 'done', stage = 'done' where id = ${kid.id}`;
+    const order = ['discover', 'shape', 'specify', 'plan', 'build'];
+    const flow = (await call('po', 'GET', `/api/work-items/${f.id}`)).body.flow;
+    const early = flow.steps.filter((s: { stage: string }) => order.includes(s.stage)).map((s: { id: string }) => s.id);
+    await sql`update work_item_steps set status = 'done' where work_item_id = ${f.id} and step_id = any(${early})`;
+    await sql`update gates set status = 'approved' where work_item_id = ${f.id} and step_id = any(${early})`;
+    const moved = await call('po', 'POST', `/api/work-items/${f.id}/steps/verify-whole`, { status: 'active' });
+    expect(moved.body.stage).toBe('verify');
+
+    const r = await call('dev', 'POST', `/api/work-items/${f.id}/iterate`, { reason: 'Sync conflict loses the newer edit.' });
+    expect(r.status).toBe(200);
+    const after = (await call('po', 'GET', `/api/work-items/${f.id}`)).body;
+    expect(after.children).toHaveLength(2);
+    expect(after.children.at(-1).title).toMatch(/^Iteration 2: Sync conflict/);
+    expect(after.stage).toBe('build');
+    expect((await call('dev', 'POST', `/api/work-items/${f.id}/iterate`, { reason: '' })).status).toBe(400);
+  });
 });

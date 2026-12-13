@@ -12,7 +12,7 @@ export type Flow = { key: string; name: string; tier: string; when: string; step
 export type WorkItemRow = {
   id: string; number: number; slug: string; title: string; summary: string; flow_key: string; tier: string; stage: string; status: string;
   parent_id: string | null; parent_number: number | null; assignee_id: string | null; assignee_name: string | null; children: number; children_done: number;
-  gates: { step_id: string; gate_key: string; status: string }[] | null; active_step: string | null; running: number; position: number;
+  gates: { step_id: string; gate_key: string; status: string }[] | null; active_step: string | null; running: number; position: number; iteration: number;
   links: { kind: string; external_id: string; url: string; state: string }[] | null;
 };
 export type Signoff = { id: string; user_id: string; user_name: string; role: Role; decision: 'approve' | 'reject'; comment: string | null; override_reason: string | null; created_at: string };

@@ -1,12 +1,13 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { Plus, GitPullRequest, Bot, Layers, AlertTriangle } from 'lucide-react';
+import { Plus, GitPullRequest, Bot, Layers, AlertTriangle, RotateCcw } from 'lucide-react';
 import { api } from '../lib/api.ts';
 import { queryClient } from '../lib/query.ts';
 import { useMeta, useProject, useProjectKey } from '../lib/hooks.ts';
 import { useFlows } from '../lib/flows.ts';
 import { Avatar, PHASE_STYLE, ErrorText } from '../components/ui.tsx';
+import { IterateModal } from '../components/Iterate.tsx';
 import { NewWorkItem } from '../components/NewWorkItem.tsx';
 import type { WorkItemRow } from '../lib/types.ts';
 
@@ -26,6 +27,7 @@ export function BoardPage() {
   const [flow, setFlow] = useState('');
   const [error, setError] = useState<unknown>(null);
   const [over, setOver] = useState<string | null>(null);
+  const [iterating, setIterating] = useState<WorkItemRow | null>(null);
   const move = useMutation({
     mutationFn: ({ id, stage }: { id: string; stage: string }) => api(`/api/work-items/${id}/move`, { body: { stage } }),
     onSuccess: () => { setError(null); queryClient.invalidateQueries({ queryKey: ['items'] }); },
@@ -62,7 +64,15 @@ export function BoardPage() {
                     <div key={stage}
                       onDragOver={(e) => { e.preventDefault(); setOver(stage); }}
                       onDragLeave={() => setOver(null)}
-                      onDrop={(e) => { e.preventDefault(); setOver(null); const id = e.dataTransfer.getData('text/plain'); if (id) move.mutate({ id, stage }); }}
+                      onDrop={(e) => {
+                        e.preventDefault(); setOver(null);
+                        const id = e.dataTransfer.getData('text/plain');
+                        const item = visible.find((x) => x.id === id);
+                        if (!item) return;
+                        // Back into build from verify (or later) is an iteration: ask why.
+                        if (stage === 'build' && ['verify', 'release', 'learn'].includes(item.stage)) setIterating(item);
+                        else move.mutate({ id, stage });
+                      }}
                       className={`flex w-64 flex-col rounded-lg border-t-4 ${st.border} ${over === stage ? 'bg-stone-200/70' : 'bg-stone-100/70'} p-2`}>
                       <div className="mb-2 flex items-center justify-between px-1 text-xs font-semibold capitalize text-stone-600">{stage}<span className="text-stone-400">{col.length}</span></div>
                       <div className="flex min-h-12 flex-col gap-2 overflow-y-auto">
@@ -77,6 +87,7 @@ export function BoardPage() {
         })}
       </div>
       {creating && <NewWorkItem onClose={() => setCreating(false)} />}
+      {iterating && <IterateModal workItemId={iterating.id} title={`${key}-${iterating.number}`} onClose={() => setIterating(null)} />}
     </div>
   );
 }
@@ -98,6 +109,7 @@ function Card({ w, projectKey, flowName, draggable }: { w: WorkItemRow; projectK
         <span className="chip bg-stone-100 text-stone-600">{flowName}</span>
         {w.parent_number && <span className="chip bg-stone-100 text-stone-500">slice of {w.parent_number}</span>}
         {w.children > 0 && <span className="chip bg-stone-100 text-stone-600"><Layers size={10} />{w.children_done}/{w.children}</span>}
+        {w.iteration > 1 && <span className="chip bg-sky-100 text-sky-800" title={`Iteration ${w.iteration}: sent back from verify ${w.iteration - 1} time(s)`}><RotateCcw size={10} />{w.iteration}</span>}
         {(w.links ?? []).filter((l) => l.kind.endsWith('_pr')).map((l) => <span key={l.external_id} className="chip bg-emerald-50 text-emerald-700"><GitPullRequest size={10} />{l.external_id}</span>)}
       </div>
       {(w.gates ?? []).length > 0 && (
