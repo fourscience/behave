@@ -5,7 +5,7 @@ import { Link } from 'react-router';
 import { ChevronDown, ChevronRight, Plus, AlertTriangle } from 'lucide-react';
 import { useProjectKey, useProject } from '../lib/hooks.ts';
 import { useItems } from './Board.tsx';
-import { buildTree, chain, LEVEL_ORDER, LEVEL_STYLE, rollup, type Node } from '../lib/hierarchy.ts';
+import { buildTree, chain, isUnit, LEVEL_ORDER, LEVEL_STYLE, rollup, type Node } from '../lib/hierarchy.ts';
 import type { LevelKey, WorkItemRow } from '../lib/types.ts';
 import { Avatar, Empty, PageHeader, PHASE_STYLE, Spinner, StageBadge, STAGE_PHASE, Tabs } from '../components/ui.tsx';
 import { LevelChip, RollupBar } from '../components/Level.tsx';
@@ -99,8 +99,7 @@ function Row({ n, indent, visible, projectKey, onAdd }: { n: Node; indent: numbe
 }
 
 function BottomUp({ items, byId, hideDone, projectKey }: { items: WorkItemRow[]; byId: Map<string, WorkItemRow>; hideDone: boolean; projectKey: string }) {
-  const hasKids = new Set(items.map((w) => w.parent_id).filter(Boolean));
-  const leaves = items.filter((w) => !hasKids.has(w.id) && ['day', 'slice', 'spark'].includes(w.level) && !(hideDone && w.status === 'done'));
+  const leaves = items.filter((w) => isUnit(w, items, byId) && !(hideDone && w.status === 'done'));
   const orphans = leaves.filter((w) => !chain(w, byId).some((a) => a.level === 'horizon')).length;
   const phases = ['sunrise', 'morning', 'noon', 'sunset', 'midnight'];
   if (!leaves.length) return <Empty>No open work.</Empty>;

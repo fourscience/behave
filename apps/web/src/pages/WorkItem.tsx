@@ -170,9 +170,9 @@ function Header({ w, canEdit, presence }: { w: WorkItem; canEdit: boolean; prese
         {w.iteration > 1 && <span className="chip bg-sky-100 text-sky-800" title="Times noon went around: build, verify, back to build">iteration {w.iteration}</span>}
         {w.flow.steps.length > 0 && <span className="chip bg-stone-100 text-stone-700">{w.flow.name} flow</span>}
         {canEdit && w.level !== 'horizon' && <ParentSelect w={w} onChange={(parent_id) => patch.mutate({ parent_id })} />}
-        <select className="input w-auto py-1 text-xs" value={w.tier} disabled={!canEdit} onChange={(e) => patch.mutate({ tier: e.target.value })} aria-label="Tier">
+        {w.flow.steps.length > 0 && <select className="input w-auto py-1 text-xs" value={w.tier} disabled={!canEdit} onChange={(e) => patch.mutate({ tier: e.target.value })} aria-label="Tier">
           <option value="lite">tier lite</option><option value="standard">tier standard</option><option value="risky">tier risky</option>
-        </select>
+        </select>}
         <select className="input w-auto py-1 text-xs" value={w.assignee?.id ?? ''} disabled={!canEdit} onChange={(e) => patch.mutate({ assignee_id: e.target.value || null })} aria-label="Assignee">
           <option value="">Unassigned</option>
           {members.data?.members.map((m: { id: string; name: string }) => <option key={m.id} value={m.id}>{m.name}</option>)}

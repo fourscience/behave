@@ -57,6 +57,24 @@ and the reason is appended to `iterations.md`. The builder reads that file on it
 to coding tools. For a feature that was split into slices, the finished slices stay done and a new
 "Iteration N" fix slice is added instead.
 
+### Hierarchy: horizon › arc › day › slice › spark
+| Level | What it is | Moves by |
+|---|---|---|
+| Horizon | Why: a demand or outcome worth pursuing | rolling up its children |
+| Arc | A body of work toward a horizon | rolling up its children |
+| Day | One shippable change that lives a full day, sunrise to midnight | its flow (feature, bug, …) |
+| Slice | A thin end-to-end piece of a day, one fresh builder session | its flow (usually lite) |
+| Spark | A small to-do inside a slice or day | a checkbox |
+
+Levels only go down, and any level can be skipped: a day can sit directly under a horizon.
+A horizon or arc is as far along as its least advanced open child, and it's done when all of them are.
+Sparks are a checklist inside their day or slice: they don't hold the day back, because the day's flow decides when it's done.
+- **Map** shows the project top-down (the tree, with progress per phase) or bottom-up (each open day or slice with its chain of reasons).
+  Work that no horizon explains is flagged.
+- The **board** filters by level and by horizon or arc.
+- Each item shows its ancestry and can be moved under another parent.
+- Agents get the chain as context ("why this exists"), and MCP's `get_work_item` shows ancestors and children.
+
 ### Flows
 Built-in flows come from the toolkit: `flow-lite`, `flow-feature`, `flow-bug`, `flow-migrate`,
 `flow-risky-release` and `flow-spike`. A flow is a list of steps. Each step is a skill run by an agent,

@@ -30,11 +30,19 @@ export function buildTree(items: WorkItemRow[]) {
   return { roots, byId };
 }
 
+/** The units of work for bottom-up views: days and slices with no day/slice under them, and sparks not inside one. */
+export function isUnit(w: WorkItemRow, items: WorkItemRow[], byId: Map<string, WorkItemRow>) {
+  if (w.level === 'spark') { const p = w.parent_id ? byId.get(w.parent_id) : undefined; return !p || !hasFlow(p.level); }
+  return hasFlow(w.level) && !items.some((x) => x.parent_id === w.id && x.level !== 'spark' && x.status !== 'dropped');
+}
+
 /** Bottom-up numbers: the leaves under a node (the actual work), how many are done, and where the open ones are. */
 export function rollup(n: Node, stagePhase: Record<string, string>) {
   const out = { leaves: 0, done: 0, phases: {} as Record<string, number> };
   const walk = (x: Node) => {
-    if (!x.kids.length) {
+    // Days and slices are the units of work; their sparks are a checklist inside them.
+    const unit = hasFlow(x.level) && !x.kids.some((k) => k.level !== 'spark');
+    if (unit || !x.kids.length) {
       out.leaves++;
       if (x.status === 'done') out.done++;
       else {
