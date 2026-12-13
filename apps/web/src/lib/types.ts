@@ -9,7 +9,9 @@ export type FlowStep = {
   gate?: { key: string; signers: Role[]; optionalSigners?: Role[]; evidence: string[]; review?: string; peer?: boolean };
 };
 export type Flow = { key: string; name: string; tier: string; when: string; steps: FlowStep[] };
+export type LevelKey = 'horizon' | 'arc' | 'day' | 'slice' | 'spark';
 export type WorkItemRow = {
+  level: LevelKey;
   id: string; number: number; slug: string; title: string; summary: string; flow_key: string; tier: string; stage: string; status: string;
   parent_id: string | null; parent_number: number | null; assignee_id: string | null; assignee_name: string | null; children: number; children_done: number;
   gates: { step_id: string; gate_key: string; status: string }[] | null; active_step: string | null; running: number; position: number; iteration: number;
@@ -25,8 +27,9 @@ export type WorkItem = Omit<WorkItemRow, 'gates' | 'links' | 'children'> & {
   steps: { step_id: string; status: string; note: string | null; updated_by_name: string | null; updated_at: string }[];
   gates: Gate[];
   artifacts: ArtifactRow[];
-  children: { id: string; number: number; title: string; stage: string; status: string; flow_key: string }[];
+  children: { id: string; number: number; title: string; stage: string; status: string; flow_key: string; level: LevelKey; assignee_name: string | null; children: number; children_done: number }[];
   parent: { id: string; number: number; title: string } | null;
+  ancestors: { id: string; number: number; title: string; summary: string; level: LevelKey; stage: string; status: string }[];
   links: { id: string; kind: string; external_id: string; url: string; title: string; state: string }[];
   me: { access: Access; roles: Role[] };
 };
@@ -38,6 +41,7 @@ export type Run = {
   context: { documents: { path: string; version: number | null; chars: number }[]; excluded: string[]; thread: number; feedback?: { id: string; path: string; author: string }[]; warnings: string[]; target?: string; policy: { sees: string; never: string } };
 };
 export type Meta = {
+  levels: { key: LevelKey; label: string; blurb: string; flow: boolean }[];
   roles: Role[]; agents: string[]; stages: string[];
   phases: { key: string; label: string; blurb: string; stages: string[] }[];
   gates: Record<string, { label: string; question: string }>;

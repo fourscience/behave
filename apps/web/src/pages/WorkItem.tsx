@@ -14,6 +14,9 @@ import type { FlowStep, Gate, Role, Run, WorkItem } from '../lib/types.ts';
 import { Avatar, Empty, ErrorText, Markdown, Modal, PHASE_STYLE, RoleChip, Spinner, StageBadge, Tabs, timeAgo, VerdictBadge, ROLE_LABEL } from '../components/ui.tsx';
 import { DocEditor } from '../components/DocEditor.tsx';
 import { IterateButton } from '../components/Iterate.tsx';
+import { LevelChip } from '../components/Level.tsx';
+import { ChildrenList, Overview } from '../components/Children.tsx';
+import { LEVEL_ORDER, LEVEL_STYLE } from '../lib/hierarchy.ts';
 import { NewWorkItem } from '../components/NewWorkItem.tsx';
 import { CopyBlock } from './Profile.tsx';
 import { ActivityList } from './ActivityPage.tsx';
@@ -95,22 +98,13 @@ function WorkItemView({ id }: { id: string }) {
               </div>
             );
           })}
-          {w.children.length > 0 && (
-            <div className="mt-4 border-t border-stone-200 pt-3">
-              <div className="label flex items-center gap-1"><Layers size={12} />Slices</div>
-              {w.children.map((c) => (
-                <Link key={c.id} to={`/p/${key}/w/${c.number}`} className="flex items-center gap-2 rounded px-1.5 py-1 text-[13px] hover:bg-stone-100">
-                  {c.status === 'done' ? <CheckCircle2 size={13} className="text-emerald-600" /> : <Circle size={13} className="text-stone-300" />}
-                  <span className="truncate">{key}-{c.number} {c.title}</span>
-                </Link>
-              ))}
-            </div>
-          )}
+          {!w.flow.steps.length && <div className="text-sm text-stone-600"><LevelChip level={w.level} /> <p className="mt-2 text-xs">No flow of its own: it moves as the work under it moves.</p></div>}
+          <ChildrenList w={w} canEdit={canEdit} />
         </aside>
         <section className="flex min-w-0 flex-1 flex-col">
           <div className="bg-white px-4">
             <Tabs<Tab> value={tab} onChange={(t) => setTab(t)} tabs={[
-              { id: 'step', label: 'Step' },
+              { id: 'step', label: w.flow.steps.length ? 'Step' : 'Overview' },
               { id: 'docs', label: `Docs (${w.artifacts.filter((a) => a.work_item_id).length})` },
               { id: 'thread', label: 'Thread' },
               { id: 'runs', label: 'Agent runs' },
@@ -119,6 +113,7 @@ function WorkItemView({ id }: { id: string }) {
             ]} />
           </div>
           <div className="min-h-0 flex-1 overflow-auto">
+            {tab === 'step' && !w.flow.steps.length && <Overview w={w} canEdit={canEdit} />}
             {tab === 'step' && step && <StepPanel w={w} step={step} status={status.get(step.id)?.status ?? 'todo'} canEdit={canEdit} openDoc={openDoc} />}
             {tab === 'docs' && <DocsTab w={w} canEdit={canEdit} path={params.get('doc')} setPath={(p) => setTab('docs', { doc: p })} />}
             {tab === 'thread' && <Thread w={w} canEdit={canEdit} />}
@@ -129,6 +124,18 @@ function WorkItemView({ id }: { id: string }) {
         </section>
       </div>
     </div>
+  );
+}
+
+function ParentSelect({ w, onChange }: { w: WorkItem; onChange: (id: string | null) => void }) {
+  const key = useProjectKey();
+  const items = useItems();
+  const options = (items.data ?? []).filter((x) => x.id !== w.id && x.level !== 'spark' && LEVEL_ORDER.indexOf(x.level) < LEVEL_ORDER.indexOf(w.level));
+  return (
+    <select className="input w-auto max-w-56 py-1 text-xs" aria-label="Part of" value={w.parent_id ?? ''} onChange={(e) => onChange(e.target.value || null)}>
+      <option value="">Part of: nothing (top level)</option>
+      {options.map((x) => <option key={x.id} value={x.id}>Part of: {LEVEL_STYLE[x.level].label} {key}-{x.number} {x.title}</option>)}
+    </select>
   );
 }
 
@@ -145,22 +152,24 @@ function Header({ w, canEdit, presence }: { w: WorkItem; canEdit: boolean; prese
   const members = useQuery({ queryKey: ['members', key], queryFn: () => api(`/api/projects/${key}/members`) });
   const [title, setTitle] = useState(w.title);
   useEffect(() => setTitle(w.title), [w.title]);
-  const patch = useMutation({ mutationFn: (body: Record<string, unknown>) => api(`/api/work-items/${w.id}`, { method: 'PATCH', body }), onSuccess: () => queryClient.invalidateQueries({ queryKey: ['item', w.id] }) });
+  const patch = useMutation({ mutationFn: (body: Record<string, unknown>) => api(`/api/work-items/${w.id}`, { method: 'PATCH', body }), onSuccess: () => { void queryClient.invalidateQueries({ queryKey: ['item'] }); void queryClient.invalidateQueries({ queryKey: ['items'] }); } });
   const people = [...new Map(presence.map((p) => [p.userId, p])).values()];
   return (
     <div className="border-b border-stone-200 bg-white px-4 py-3">
       <div className="flex flex-wrap items-center gap-2 text-xs text-stone-500">
         <Link to={`/p/${key}/board`} className="hover:underline">Board</Link><span>/</span>
-        {w.parent && <><Link className="hover:underline" to={`/p/${key}/w/${w.parent.number}`}>{key}-{w.parent.number} {w.parent.title}</Link><span>/</span></>}
+        {w.ancestors.map((a) => <span key={a.id} className="flex items-center gap-1"><Link className="flex items-center gap-1 hover:underline" to={`/p/${key}/w/${a.number}`} title={a.summary}><LevelChip level={a.level} short />{a.title}</Link><span>/</span></span>)}
         <span className="font-mono">{key}-{w.number}</span>
         <span className="ml-auto flex items-center gap-1">{people.map((p) => <Avatar key={p.userId} name={p.name} size={20} />)}{people.length > 0 && <span>here now</span>}</span>
       </div>
       <div className="mt-1 flex flex-wrap items-center gap-3">
         <input aria-label="Title" className="min-w-64 flex-1 rounded border border-transparent bg-transparent px-1 text-lg font-semibold hover:border-stone-200 focus:border-stone-400 focus:outline-none" value={title} disabled={!canEdit}
           onChange={(e) => setTitle(e.target.value)} onBlur={() => title !== w.title && title.trim() && patch.mutate({ title })} />
+        <LevelChip level={w.level} />
         <StageBadge stage={w.stage} />
         {w.iteration > 1 && <span className="chip bg-sky-100 text-sky-800" title="Times noon went around: build, verify, back to build">iteration {w.iteration}</span>}
-        <span className="chip bg-stone-100 text-stone-700">{w.flow.name} flow</span>
+        {w.flow.steps.length > 0 && <span className="chip bg-stone-100 text-stone-700">{w.flow.name} flow</span>}
+        {canEdit && w.level !== 'horizon' && <ParentSelect w={w} onChange={(parent_id) => patch.mutate({ parent_id })} />}
         <select className="input w-auto py-1 text-xs" value={w.tier} disabled={!canEdit} onChange={(e) => patch.mutate({ tier: e.target.value })} aria-label="Tier">
           <option value="lite">tier lite</option><option value="standard">tier standard</option><option value="risky">tier risky</option>
         </select>
