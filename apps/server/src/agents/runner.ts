@@ -11,7 +11,7 @@ import { getLibraryItem, parseFrontmatter, skillBody } from '../library.ts';
 import { SKILL_ARTIFACT, type AgentName, type FlowStep } from '../domain.ts';
 import { getOrCreateArtifact, resolvePath, writeVersion } from '../artifacts.ts';
 import { generate, modelFor, type ChatTurn, type ProviderRow, type Tier } from './providers.ts';
-import { getWorkItem, type WorkItem } from '../workitems.ts';
+import { ancestors, getWorkItem, type WorkItem } from '../workitems.ts';
 import { prDiffForWorkItem } from '../integrations/index.ts';
 
 type Doc = { path: string; content: string; version?: number };
@@ -170,7 +170,13 @@ export async function startRun(input: StartRun) {
   ].filter(Boolean).join('\n');
 
   const docBlock = ctx.docs.map((d) => `<document path="${d.path}">\n${d.content}\n</document>`).join('\n\n');
-  const header = w ? `Work item #${w.number}: ${w.title}\nFlow: ${w.flow_key}, tier ${w.tier}, stage ${w.stage}\n${w.summary}` : '';
+  const why = w ? await ancestors(w) : [];
+  const header = w ? [
+    `${w.level[0].toUpperCase()}${w.level.slice(1)} #${w.number}: ${w.title}`,
+    `Flow: ${w.flow_key}, tier ${w.tier}, stage ${w.stage}`,
+    w.summary,
+    why.length ? `\nWhy this exists (top first):\n${why.map((a) => `- ${a.level} #${a.number} ${a.title}${a.summary ? `: ${a.summary}` : ''}`).join('\n')}` : '',
+  ].filter(Boolean).join('\n') : '';
   const ask = [header, docBlock ? `\n${docBlock}` : '', step ? `\nCurrent step: ${step.title}` : '', feedback.length ? `\n# Open human feedback\n${FEEDBACK_RULES}\n${formatFeedback(feedback)}` : '', input.instructions ? `\nInstructions from the human: ${input.instructions}` : ''].join('\n');
   const messages: ChatTurn[] = input.chat ? [{ role: 'user', content: ask + '\n\n(Thread follows.)' }, { role: 'assistant', content: 'Understood.' }, ...thread] : [{ role: 'user', content: ask }];
   if (messages[messages.length - 1].role !== 'user') messages.push({ role: 'user', content: input.instructions ?? 'Continue.' });

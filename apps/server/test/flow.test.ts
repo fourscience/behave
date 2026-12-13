@@ -258,4 +258,43 @@ describe('behave core loop', () => {
     expect(after.stage).toBe('build');
     expect((await call('dev', 'POST', `/api/work-items/${f.id}/iterate`, { reason: '' })).status).toBe(400);
   });
+
+  it('hierarchy: horizon > arc > day > slice > spark, rolled up bottom-up', async () => {
+    const post = async (body: object) => (await call('po', 'POST', '/api/projects/BEH/work-items', body)).body;
+    const horizon = await post({ title: 'Teams trust what ships', level: 'horizon' });
+    expect(horizon).toMatchObject({ level: 'horizon', flow_key: 'none' });
+    const arc = await post({ title: 'Offline-first editing', parent_id: horizon.id });
+    expect(arc.level).toBe('arc');
+    const day = await post({ title: 'Queue edits while offline', flow_key: 'flow-feature', parent_id: arc.id });
+    expect(day.level).toBe('day');
+    const slice = await post({ title: 'Persist the queue', flow_key: 'flow-lite', parent_id: day.id });
+    expect(slice.level).toBe('slice');
+    const spark = await post({ title: 'Pick a storage key', parent_id: slice.id });
+    expect(spark).toMatchObject({ level: 'spark', flow_key: 'none', stage: 'build' });
+
+    // Levels only go down.
+    expect((await call('po', 'POST', '/api/projects/BEH/work-items', { title: 'x', level: 'arc', parent_id: day.id })).status).toBe(400);
+    // Containers roll up: the horizon is as far along as its least advanced open child.
+    let h = (await call('po', 'GET', `/api/work-items/${horizon.id}`)).body;
+    expect(h.stage).toBe('discover');
+    expect(h.children.map((c: { id: string }) => c.id)).toEqual([arc.id]);
+    // Only sparks are ticked; ticking it rolls up.
+    expect((await call('po', 'PATCH', `/api/work-items/${day.id}`, { status: 'done' })).status).toBe(400);
+    expect((await call('po', 'PATCH', `/api/work-items/${spark.id}`, { status: 'done' })).status).toBe(200);
+    expect((await call('po', 'GET', `/api/work-items/${spark.id}`)).body).toMatchObject({ status: 'done', stage: 'done' });
+    // Bottom-up: a spark knows its whole why chain.
+    const s = (await call('po', 'GET', `/api/work-items/${spark.id}`)).body;
+    expect(s.ancestors.map((a: { level: string }) => a.level)).toEqual(['horizon', 'arc', 'day', 'slice']);
+    // Re-parenting checks levels and cycles.
+    expect((await call('po', 'PATCH', `/api/work-items/${arc.id}`, { parent_id: slice.id })).status).toBe(400);
+    expect((await call('po', 'PATCH', `/api/work-items/${day.id}`, { parent_id: horizon.id })).status).toBe(200);
+    h = (await call('po', 'GET', `/api/work-items/${horizon.id}`)).body;
+    expect(h.children).toHaveLength(2);
+    // Containers have no board stage of their own.
+    expect((await call('po', 'POST', `/api/work-items/${arc.id}/move`, { stage: 'build' })).status).toBe(400);
+    // Agents get the why chain.
+    const r = await call('po', 'POST', `/api/work-items/${slice.id}/runs`, { agent: 'elephant', target: 'notes.md' });
+    await waitFor(async () => (await call('po', 'GET', `/api/runs/${r.body.id}`)).body.status !== 'running');
+    expect((await call('po', 'GET', `/api/runs/${r.body.id}`)).body.status).toBe('succeeded');
+  });
 });

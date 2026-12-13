@@ -13,7 +13,7 @@ import { getOrCreateArtifact, resolvePath, writeVersion } from './artifacts.ts';
 import { getFlow, getLibraryItem } from './library.ts';
 import { logActivity } from './activity.ts';
 import { publish } from './hub.ts';
-import { stepStatuses } from './workitems.ts';
+import { ancestors, stepStatuses } from './workitems.ts';
 
 const text = (t: string) => ({ content: [{ type: 'text' as const, text: t }] });
 const json = (v: unknown) => text(JSON.stringify(v, null, 2));
@@ -35,14 +35,15 @@ function buildServer(user: User) {
     json(await sql`select p.key, p.name, m.access, m.roles from projects p join project_members m on m.project_id = p.id and m.user_id = ${user.id} order by p.key`));
 
   server.registerTool('list_work_items', {
-    description: 'List active work items of a project with their flow, stage and current step. Use to find a ticket to build or review.',
-    inputSchema: { project: z.string().describe('Project key, e.g. BEH'), stage: z.string().optional() },
-  }, async ({ project, stage }) => {
+    description: 'List active work items of a project with their level (horizon > arc > day > slice > spark), parent, flow, stage and current step. Use to find a ticket to build or review.',
+    inputSchema: { project: z.string().describe('Project key, e.g. BEH'), stage: z.string().optional(), level: z.enum(['horizon', 'arc', 'day', 'slice', 'spark']).optional() },
+  }, async ({ project, stage, level }) => {
     const rows = await sql`
-      select p.key || '-' || w.number as key, w.title, w.flow_key, w.tier, w.stage,
+      select p.key || '-' || w.number as key, w.level, w.title, w.flow_key, w.tier, w.stage,
+        (select p.key || '-' || pa.number from work_items pa where pa.id = w.parent_id) as parent,
         (select s.step_id from work_item_steps s where s.work_item_id = w.id and s.status = 'active' limit 1) as active_step
       from work_items w join projects p on p.id = w.project_id join project_members m on m.project_id = p.id and m.user_id = ${user.id}
-      where p.key = ${project.toUpperCase()} and w.status = 'active' ${stage ? sql`and w.stage = ${stage}` : sql``} order by w.number`;
+      where p.key = ${project.toUpperCase()} and w.status = 'active' ${stage ? sql`and w.stage = ${stage}` : sql``} ${level ? sql`and w.level = ${level}` : sql``} order by w.number`;
     return json(rows);
   });
 
@@ -57,8 +58,14 @@ function buildServer(user: User) {
     const parentDocs = w.parent_id ? await sql`select 'parent/' || path as path, version, content from artifacts where work_item_id = ${w.parent_id} and path in ('spec.md','examples.md','ux.md')` : [];
     const glossary = await sql`select content from artifacts where project_id = ${w.project_id} and work_item_id is null and path = 'GLOSSARY.md'`;
     const feedback = await openFeedback(w.id);
+    const why = await ancestors(w as never);
+    const kids = await sql`select number, level, title, stage, status from work_items where parent_id = ${w.id} and status <> 'dropped' order by number`;
+    const pkey = key.split('-')[0].toUpperCase();
     return text([
-      `# ${key}: ${w.title}`, `Flow ${w.flow_key} · tier ${w.tier} · stage ${w.stage}${w.iteration > 1 ? ` · iteration ${w.iteration} (read iterations.md)` : ""}`, w.summary,
+      `# ${key} (${w.level}): ${w.title}`,
+      why.length ? `Why: ${why.map((a) => `${a.level} ${pkey}-${a.number} "${a.title}"`).join(' > ')}` : '',
+      kids.length ? `Children: ${kids.map((c) => `${pkey}-${c.number} ${c.level} "${c.title}" (${c.status === 'done' ? 'done' : c.stage})`).join('; ')}` : '',
+      `Flow ${w.flow_key} · tier ${w.tier} · stage ${w.stage}${w.iteration > 1 ? ` · iteration ${w.iteration} (read iterations.md)` : ""}`, w.summary,
       '\n## Steps', ...flow.steps.map((s) => `- [${st.get(s.id) ?? 'todo'}] ${s.id}: ${s.title}${s.skill ? ` (skill ${s.skill}, agent ${s.agent})` : ''}${s.artifact ? ` -> ${s.artifact}` : ''}`),
       ...[...docs, ...parentDocs].map((d) => `\n<document path="${d.path}" version="${d.version}">\n${d.content}\n</document>`),
       glossary[0] ? `\n<document path="GLOSSARY.md">\n${glossary[0].content}\n</document>` : '',

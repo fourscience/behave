@@ -18,6 +18,23 @@ export const PHASES = [
   { key: 'midnight', label: 'Midnight', blurb: 'Reflect: retro, drift, improve the system.', stages: ['done'] },
 ] as const;
 
+// Hierarchy, top-down: a horizon is the why; sparks are the smallest to-dos.
+// Bottom-up, every piece of work can say which horizon it serves.
+export const LEVELS = [
+  { key: 'horizon', label: 'Horizon', blurb: 'Why: a demand or outcome worth pursuing. Rolls up everything under it.', flow: false },
+  { key: 'arc', label: 'Arc', blurb: 'A body of work toward a horizon, delivered over many days.', flow: false },
+  { key: 'day', label: 'Day', blurb: 'One shippable change that lives a full day: sunrise to midnight.', flow: true },
+  { key: 'slice', label: 'Slice', blurb: 'A thin end-to-end piece of a day; one fresh builder session.', flow: true },
+  { key: 'spark', label: 'Spark', blurb: 'A small to-do inside a slice or day. A checkbox, no flow.', flow: false },
+] as const;
+export type Level = (typeof LEVELS)[number]['key'];
+export const LEVEL_KEYS = LEVELS.map((l) => l.key) as Level[];
+export const levelIndex = (l: string) => LEVEL_KEYS.indexOf(l as Level);
+export const hasFlow = (l: string) => LEVELS.find((x) => x.key === l)?.flow ?? true;
+/** The level a new child gets by default. */
+export const childLevel = (parent: string): Level => ({ horizon: 'arc', arc: 'day', day: 'slice', slice: 'spark', spark: 'spark' } as Record<string, Level>)[parent] ?? 'day';
+export const NO_FLOW: FlowDef = { key: 'none', name: 'No flow', tier: 'lite', when: 'Horizons, arcs and sparks roll up from their children.', steps: [] };
+
 export const STAGES = ['discover', 'shape', 'specify', 'plan', 'build', 'verify', 'release', 'learn', 'done'] as const;
 export type Stage = (typeof STAGES)[number];
 

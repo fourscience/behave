@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { config } from './config.ts';
 import { sql } from './db.ts';
-import { BUILTIN_FLOWS, type FlowDef } from './domain.ts';
+import { BUILTIN_FLOWS, type FlowDef, NO_FLOW } from './domain.ts';
 
 export type LibraryType = 'skill' | 'agent' | 'flow' | 'prompt' | 'role';
 export type LibraryItem = {
@@ -105,6 +105,7 @@ export async function getLibraryItem(projectId: string, type: LibraryType, name:
 }
 
 export async function getFlow(projectId: string, key: string): Promise<FlowDef> {
+  if (key === 'none') return NO_FLOW;
   const item = await getLibraryItem(projectId, 'flow', key);
   if (!item) throw Object.assign(new Error(`Unknown flow ${key}`), { statusCode: 400 });
   return JSON.parse(item.content) as FlowDef;
