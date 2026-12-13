@@ -1,0 +1,208 @@
+// The way of working, as data: roles, lifecycle phases, stages, gates and the
+// built-in flows from toolkit/skills/flow-*. Projects can override flows in
+// the library; these are the defaults.
+
+export const ROLES = ['po', 'pm', 'ba', 'ux', 'qa', 'dev'] as const;
+export type Role = (typeof ROLES)[number];
+
+export const AGENTS = ['elephant', 'scout', 'builder', 'goldfish', 'scribe'] as const;
+export type AgentName = (typeof AGENTS)[number];
+
+// Sunrise -> Noon -> Sunset -> Midnight: a work item's day, from idea to learning.
+export const PHASES = [
+  { key: 'sunrise', label: 'Sunrise', blurb: 'Discover and shape: is it worth doing?', stages: ['discover', 'shape'] },
+  { key: 'noon', label: 'Noon', blurb: 'Specify, plan and build in small slices.', stages: ['specify', 'plan', 'build'] },
+  { key: 'sunset', label: 'Sunset', blurb: 'Release safely and measure the outcome.', stages: ['release', 'learn'] },
+  { key: 'midnight', label: 'Midnight', blurb: 'Reflect: retro, drift, improve the system.', stages: ['done'] },
+] as const;
+
+export const STAGES = ['discover', 'shape', 'specify', 'plan', 'build', 'release', 'learn', 'done'] as const;
+export type Stage = (typeof STAGES)[number];
+
+export const GATES: Record<string, { label: string; question: string }> = {
+  G1: { label: 'G1 Bet', question: 'Is this worth the appetite?' },
+  G2: { label: 'G2 Ready', question: 'Can a builder start without questions?' },
+  G3: { label: 'G3 Merge', question: 'Does this change do what the spec says, safely?' },
+  G4: { label: 'G4 Release', question: 'Is the rollout safe and reversible?' },
+  G5: { label: 'G5 Outcome', question: 'Did it work? Keep, iterate or remove?' },
+  approach: { label: 'Approach', question: 'Is the migration approach (ADR) sound and reversible?' },
+  contract: { label: 'Contract', question: 'Has the new path run long enough to delete the old one? (one-way door)' },
+  actions: { label: 'Actions accepted', question: 'Do the postmortem actions have owners?' },
+  'full-release': { label: 'Full release', question: 'Did every stage hold its thresholds?' },
+  decide: { label: 'Decide', question: 'Build, drop or reshape?' },
+};
+
+export type StepKind = 'doc' | 'skill' | 'review' | 'gate' | 'build';
+export type ReviewMode = 'explain' | 'critique' | 'ready' | 'verify';
+
+export type FlowStep = {
+  id: string;
+  stage: Stage;
+  title: string;
+  kind: StepKind;
+  owners: Role[];
+  skill?: string;
+  agent?: AgentName;
+  artifact?: string;          // output path; relative = work item folder, leading "/" = project level
+  modes?: ReviewMode[];       // review steps
+  reviews?: string[];         // artifacts a review step looks at
+  gate?: {
+    key: string;
+    signers: Role[];          // every one of these roles must approve
+    optionalSigners?: Role[]; // may sign; counted if present
+    evidence: string[];       // artifacts the signer must have read
+    review?: string;          // step id of the goldfish review that must have run
+    peer?: boolean;           // signer must not be the last editor of the evidence
+  };
+  optional?: boolean;
+  hint?: string;
+};
+
+export type FlowDef = {
+  key: string;
+  name: string;
+  tier: 'lite' | 'standard' | 'risky';
+  when: string;
+  steps: FlowStep[];
+};
+
+const verifyStep = (reviews: string[] = ['ticket.md']): FlowStep => ({
+  id: 'verify', stage: 'build', title: 'Goldfish verify', kind: 'review', owners: ['dev', 'qa'],
+  skill: 'goldfish-review', agent: 'goldfish', modes: ['verify'], reviews, artifact: 'review/verify.md',
+  hint: 'Fresh context: sees the ticket/spec, the diff and tests only. Link the PR so the diff is included.',
+});
+const g3 = (): FlowStep => ({
+  id: 'g3', stage: 'build', title: 'G3 Merge', kind: 'gate', owners: ['dev'],
+  gate: { key: 'G3', signers: ['dev'], evidence: ['review/verify.md'], review: 'verify' },
+  hint: 'A dev who read the diff and the goldfish report decides.',
+});
+
+export const BUILTIN_FLOWS: FlowDef[] = [
+  {
+    key: 'flow-lite',
+    name: 'Lite',
+    tier: 'lite',
+    when: 'Small, reversible, already clear. The default.',
+    steps: [
+      { id: 'ticket', stage: 'build', title: 'Ticket with an acceptance example', kind: 'doc', owners: ['dev', 'po', 'qa'], artifact: 'ticket.md', skill: 'example-map', agent: 'elephant', hint: 'At least one Given/When/Then example.' },
+      { id: 'build', stage: 'build', title: 'Build (do-less + tdd-cycle)', kind: 'build', owners: ['dev'], skill: 'tdd-cycle', agent: 'builder', artifact: 'build.md', hint: 'Dispatch to a harness (Claude Code, Copilot, Codex) in a fresh context.' },
+      verifyStep(['ticket.md']),
+      g3(),
+      { id: 'retro', stage: 'done', title: 'Retro in 3 lines', kind: 'skill', owners: ['dev'], skill: 'retro', agent: 'scribe', artifact: 'retro.md', optional: true },
+    ],
+  },
+  {
+    key: 'flow-feature',
+    name: 'Feature',
+    tier: 'standard',
+    when: 'New capability, UX change, cross-module work.',
+    steps: [
+      { id: 'frame', stage: 'discover', title: 'Frame the problem', kind: 'skill', owners: ['po'], skill: 'frame-problem', agent: 'elephant', artifact: 'brief.md' },
+      { id: 'research', stage: 'discover', title: 'Synthesize research', kind: 'skill', owners: ['ux'], skill: 'synthesize-research', agent: 'elephant', artifact: 'research.md', optional: true },
+      { id: 'grill', stage: 'discover', title: 'Grill until no open branches', kind: 'skill', owners: ['po', 'dev', 'ux'], skill: 'grill', agent: 'elephant', artifact: 'brief.md', hint: 'Best run in the thread: one question at a time.' },
+      { id: 'shape', stage: 'shape', title: 'Shape the pitch (appetite, no-gos)', kind: 'skill', owners: ['po', 'ux', 'dev'], skill: 'shape-pitch', agent: 'elephant', artifact: 'brief.md' },
+      { id: 'premortem', stage: 'shape', title: 'Premortem', kind: 'skill', owners: ['po', 'dev', 'pm'], skill: 'premortem', agent: 'elephant', artifact: 'premortem.md' },
+      { id: 'spike', stage: 'shape', title: 'Spike an unknown', kind: 'skill', owners: ['dev'], skill: 'spike', agent: 'builder', artifact: 'spike.md', optional: true },
+      { id: 'review-brief', stage: 'shape', title: 'Goldfish explain + critique the brief', kind: 'review', owners: ['qa', 'po'], skill: 'goldfish-review', agent: 'goldfish', modes: ['explain', 'critique'], reviews: ['brief.md', 'premortem.md'], artifact: 'review/brief.md' },
+      { id: 'g1', stage: 'shape', title: 'G1 Bet', kind: 'gate', owners: ['po'], gate: { key: 'G1', signers: ['po'], optionalSigners: ['pm', 'ux', 'dev'], evidence: ['brief.md', 'review/brief.md'], review: 'review-brief' } },
+      { id: 'model-domain', stage: 'specify', title: 'Model the domain (glossary)', kind: 'skill', owners: ['ba'], skill: 'model-domain', agent: 'elephant', artifact: '/GLOSSARY.md', optional: true },
+      { id: 'examples', stage: 'specify', title: 'Example map', kind: 'skill', owners: ['ba', 'qa'], skill: 'example-map', agent: 'elephant', artifact: 'examples.md' },
+      { id: 'ux-states', stage: 'specify', title: 'UX states', kind: 'skill', owners: ['ux'], skill: 'ux-states', agent: 'elephant', artifact: 'ux.md', optional: true },
+      { id: 'adr', stage: 'specify', title: 'Record decisions (ADR)', kind: 'skill', owners: ['dev'], skill: 'write-adr', agent: 'elephant', artifact: '/docs/adr/{adr}.md', optional: true },
+      { id: 'spec', stage: 'specify', title: 'One-page spec', kind: 'skill', owners: ['dev'], skill: 'write-spec', agent: 'elephant', artifact: 'spec.md' },
+      { id: 'review-spec', stage: 'specify', title: 'Goldfish explain + critique + ready', kind: 'review', owners: ['qa'], skill: 'goldfish-review', agent: 'goldfish', modes: ['explain', 'critique', 'ready'], reviews: ['spec.md', 'examples.md', 'ux.md'], artifact: 'review/spec.md' },
+      { id: 'g2', stage: 'specify', title: 'G2 Ready', kind: 'gate', owners: ['po', 'dev', 'qa'], gate: { key: 'G2', signers: ['po', 'dev', 'qa'], optionalSigners: ['ba', 'ux'], evidence: ['spec.md', 'examples.md', 'review/spec.md'], review: 'review-spec' }, hint: 'Nobody signs what they did not read.' },
+      { id: 'slices', stage: 'plan', title: 'Slice the work', kind: 'skill', owners: ['dev'], skill: 'slice-work', agent: 'elephant', artifact: 'slices.md', hint: 'Then "Create slice items" to get one lite work item per slice.' },
+      { id: 'forecast', stage: 'plan', title: 'Forecast ranges', kind: 'skill', owners: ['pm'], skill: 'forecast', agent: 'elephant', artifact: 'forecast.md', optional: true },
+      { id: 'test-plan', stage: 'plan', title: 'Test charter', kind: 'skill', owners: ['qa'], skill: 'test-charter', agent: 'elephant', artifact: 'test-plan.md' },
+      { id: 'build', stage: 'build', title: 'Build slices (fresh builder each)', kind: 'build', owners: ['dev'], skill: 'tdd-cycle', agent: 'builder', hint: 'Each slice is its own lite work item: builder -> goldfish verify -> G3.' },
+      { id: 'rollout', stage: 'release', title: 'Plan the rollout', kind: 'skill', owners: ['dev'], skill: 'plan-rollout', agent: 'elephant', artifact: 'rollout.md' },
+      { id: 'review-rollout', stage: 'release', title: 'Goldfish critique the rollout', kind: 'review', owners: ['qa'], skill: 'goldfish-review', agent: 'goldfish', modes: ['critique'], reviews: ['rollout.md'], artifact: 'review/rollout.md', optional: true },
+      { id: 'g4', stage: 'release', title: 'G4 Release', kind: 'gate', owners: ['dev'], gate: { key: 'G4', signers: ['dev'], optionalSigners: ['qa'], evidence: ['rollout.md'], peer: true }, hint: 'An informed peer approver - not the author of the rollout plan.' },
+      { id: 'outcome', stage: 'learn', title: 'Measure the outcome', kind: 'skill', owners: ['po'], skill: 'measure-outcome', agent: 'elephant', artifact: 'outcome.md' },
+      { id: 'g5', stage: 'learn', title: 'G5 Outcome', kind: 'gate', owners: ['po'], gate: { key: 'G5', signers: ['po'], optionalSigners: ['pm', 'ux'], evidence: ['outcome.md'] } },
+      { id: 'retro', stage: 'done', title: 'Retro (max 3 experiments)', kind: 'skill', owners: ['po', 'pm', 'ba', 'ux', 'qa', 'dev'], skill: 'retro', agent: 'scribe', artifact: 'retro.md' },
+      { id: 'drift', stage: 'done', title: 'Check drift', kind: 'skill', owners: ['dev'], skill: 'check-drift', agent: 'scribe', artifact: 'drift.md', optional: true },
+    ],
+  },
+  {
+    key: 'flow-bug',
+    name: 'Bug',
+    tier: 'standard',
+    when: 'Something is broken.',
+    steps: [
+      { id: 'report', stage: 'discover', title: 'Bug report', kind: 'doc', owners: ['qa', 'po', 'dev'], artifact: 'report.md', hint: 'What happened, what was expected, where, how often.' },
+      { id: 'debug', stage: 'build', title: 'Debug systematically (red loop first)', kind: 'build', owners: ['dev'], skill: 'debug-systematically', agent: 'builder', artifact: 'debug-log.md' },
+      { id: 'fix', stage: 'build', title: 'Fix + regression test', kind: 'build', owners: ['dev'], skill: 'tdd-cycle', agent: 'builder', artifact: 'build.md' },
+      verifyStep(['report.md', 'debug-log.md']),
+      g3(),
+      { id: 'postmortem', stage: 'learn', title: 'Blameless postmortem (if severe)', kind: 'skill', owners: ['dev', 'qa'], skill: 'postmortem', agent: 'elephant', artifact: 'postmortem.md', optional: true },
+      { id: 'actions', stage: 'learn', title: 'Actions accepted', kind: 'gate', owners: ['dev'], optional: true, gate: { key: 'actions', signers: ['dev'], evidence: ['postmortem.md'] } },
+      { id: 'charter', stage: 'done', title: 'Add a test charter if this area keeps breaking', kind: 'skill', owners: ['qa'], skill: 'test-charter', agent: 'elephant', artifact: 'test-plan.md', optional: true },
+    ],
+  },
+  {
+    key: 'flow-migrate',
+    name: 'Migrate / refactor',
+    tier: 'standard',
+    when: 'Refactor, framework swap, schema change.',
+    steps: [
+      { id: 'premortem', stage: 'shape', title: 'Premortem', kind: 'skill', owners: ['dev'], skill: 'premortem', agent: 'elephant', artifact: 'premortem.md' },
+      { id: 'adr', stage: 'shape', title: 'ADR: why, strategy, rollback', kind: 'skill', owners: ['dev'], skill: 'write-adr', agent: 'elephant', artifact: '/docs/adr/{adr}.md' },
+      { id: 'approach', stage: 'shape', title: 'Approach approved', kind: 'gate', owners: ['dev'], gate: { key: 'approach', signers: ['dev'], evidence: ['premortem.md'] } },
+      { id: 'mikado', stage: 'build', title: 'Refactor safely (Mikado, always green)', kind: 'build', owners: ['dev'], skill: 'refactor-safely', agent: 'builder', artifact: 'mikado.md' },
+      { id: 'rollout', stage: 'release', title: 'Rollout per step (expand / migrate / contract)', kind: 'skill', owners: ['dev'], skill: 'plan-rollout', agent: 'elephant', artifact: 'rollout.md' },
+      { ...verifyStep(['mikado.md', 'rollout.md']), stage: 'release' },
+      { ...g3(), stage: 'release' },
+      { id: 'contract', stage: 'learn', title: 'Contract: delete the old path', kind: 'gate', owners: ['dev'], gate: { key: 'contract', signers: ['dev'], evidence: ['rollout.md'], peer: true } },
+      { id: 'handoff', stage: 'done', title: 'Handoff', kind: 'skill', owners: ['dev'], skill: 'handoff', agent: 'scribe', artifact: 'handoff.md', optional: true },
+      { id: 'drift', stage: 'done', title: 'Check drift', kind: 'skill', owners: ['dev'], skill: 'check-drift', agent: 'scribe', artifact: 'drift.md' },
+    ],
+  },
+  {
+    key: 'flow-risky-release',
+    name: 'Risky release',
+    tier: 'risky',
+    when: 'Data, auth, money, public API, one-way doors.',
+    steps: [
+      { id: 'rollout', stage: 'release', title: 'Plan the rollout (thresholds, rollback)', kind: 'skill', owners: ['dev'], skill: 'plan-rollout', agent: 'elephant', artifact: 'rollout.md' },
+      { id: 'premortem', stage: 'release', title: 'Premortem the release', kind: 'skill', owners: ['dev', 'qa'], skill: 'premortem', agent: 'elephant', artifact: 'premortem.md' },
+      { id: 'review-rollout', stage: 'release', title: 'Goldfish critique', kind: 'review', owners: ['qa'], skill: 'goldfish-review', agent: 'goldfish', modes: ['critique'], reviews: ['rollout.md', 'premortem.md'], artifact: 'review/rollout.md' },
+      { id: 'g4', stage: 'release', title: 'G4 Release', kind: 'gate', owners: ['dev'], gate: { key: 'G4', signers: ['dev'], optionalSigners: ['qa'], evidence: ['rollout.md', 'review/rollout.md'], review: 'review-rollout', peer: true } },
+      { id: 'stages', stage: 'release', title: 'Dark launch -> 1% -> 10% -> 50% -> 100%', kind: 'doc', owners: ['dev', 'qa'], artifact: 'release-log.md', hint: 'Record each stage, its signals and QA sessions.' },
+      { id: 'full-release', stage: 'learn', title: 'Full release, remove the flag', kind: 'gate', owners: ['dev'], gate: { key: 'full-release', signers: ['dev'], evidence: ['release-log.md'] } },
+      { id: 'outcome', stage: 'learn', title: 'Schedule measure-outcome', kind: 'skill', owners: ['po'], skill: 'measure-outcome', agent: 'elephant', artifact: 'outcome.md' },
+    ],
+  },
+  {
+    key: 'flow-spike',
+    name: 'Spike',
+    tier: 'lite',
+    when: 'An unknown blocks the work.',
+    steps: [
+      { id: 'spike', stage: 'discover', title: 'Timeboxed spike', kind: 'skill', owners: ['dev'], skill: 'spike', agent: 'builder', artifact: 'spike.md' },
+      { id: 'decide', stage: 'shape', title: 'Build / drop / reshape', kind: 'gate', owners: ['po', 'dev'], gate: { key: 'decide', signers: ['po'], optionalSigners: ['dev'], evidence: ['spike.md'] } },
+    ],
+  },
+];
+
+// Default output path when a skill is run outside a flow step.
+export const SKILL_ARTIFACT: Record<string, string> = {
+  grill: 'brief.md', 'frame-problem': 'brief.md', 'shape-pitch': 'brief.md', 'synthesize-research': 'research.md',
+  prioritize: 'priorities.md', premortem: 'premortem.md', 'model-domain': '/GLOSSARY.md', 'example-map': 'examples.md',
+  'ux-states': 'ux.md', 'write-spec': 'spec.md', 'write-adr': '/docs/adr/{adr}.md', 'place-code': 'placement.md',
+  'name-things': 'names.md', 'map-stories': 'story-map.md', 'slice-work': 'slices.md', forecast: 'forecast.md',
+  'test-charter': 'test-plan.md', 'do-less': 'build.md', 'tdd-cycle': 'build.md', 'refactor-safely': 'mikado.md',
+  'debug-systematically': 'debug-log.md', spike: 'spike.md', 'goldfish-review': 'review/review.md',
+  'plan-rollout': 'rollout.md', 'measure-outcome': 'outcome.md', postmortem: 'postmortem.md', retro: 'retro.md',
+  'check-drift': 'drift.md', handoff: 'handoff.md', 'status-brief': 'status.md', 'write-skill': 'skill-draft.md',
+};
+
+export function stageOfSteps(flow: FlowDef, statuses: Map<string, string>): Stage {
+  for (const step of flow.steps) {
+    if (step.optional) continue;
+    const s = statuses.get(step.id) ?? 'todo';
+    if (s !== 'done' && s !== 'skipped') return step.stage;
+  }
+  return 'done';
+}

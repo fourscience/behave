@@ -1,0 +1,248 @@
+// Agent runs. The important part is the context policy: an agent is a context
+// boundary, so each agent only gets what its role allows. The goldfish never
+// sees the author's thread, plans or handoffs; the builder gets one ticket.
+// What each run saw is stored as a manifest on the run, for audit.
+import { sql } from '../db.ts';
+import { publish } from '../hub.ts';
+import { logActivity } from '../activity.ts';
+import { httpError } from '../auth.ts';
+import { getLibraryItem, parseFrontmatter, skillBody } from '../library.ts';
+import { SKILL_ARTIFACT, type AgentName, type FlowStep } from '../domain.ts';
+import { getOrCreateArtifact, resolvePath, writeVersion } from '../artifacts.ts';
+import { generate, modelFor, type ChatTurn, type ProviderRow, type Tier } from './providers.ts';
+import { getWorkItem, type WorkItem } from '../workitems.ts';
+import { prDiffForWorkItem } from '../integrations/index.ts';
+
+type Doc = { path: string; content: string; version?: number };
+
+export const CONTEXT_POLICY: Record<AgentName, { sees: string; never: string; thread: boolean; writes: boolean }> = {
+  elephant: { sees: 'every artifact of the work item, the glossary, ADR titles and the thread', never: '-', thread: true, writes: true },
+  scout: { sees: 'glossary, ADRs and the work item artifacts (read-only research)', never: 'the thread', thread: false, writes: true },
+  builder: { sees: 'its ticket, the parent spec and examples, the glossary', never: 'the thread, other slices, reviews', thread: false, writes: true },
+  goldfish: { sees: 'only the artifacts under review, the glossary, ADRs and (verify) the PR diff', never: "the author's thread, plans, handoffs, build notes, earlier reviews", thread: false, writes: true },
+  scribe: { sees: 'all artifacts and the activity log (facts only)', never: 'the thread', thread: false, writes: true },
+};
+
+async function projectDocs(projectId: string, opts: { adrBodies: boolean }) {
+  const rows = await sql<Doc[]>`select path, content, version from artifacts where project_id = ${projectId} and work_item_id is null order by path`;
+  return rows
+    .filter((r) => !r.path.includes('0000-template'))
+    .map((r) => (r.path.startsWith('docs/adr/') && !opts.adrBodies ? { ...r, content: r.content.split('\n').slice(0, 3).join('\n') + '\n…' } : r));
+}
+
+async function itemDocs(w: WorkItem) {
+  return sql<Doc[]>`select path, content, version from artifacts where work_item_id = ${w.id} and content <> '' order by path`;
+}
+
+async function buildContext(agent: AgentName, w: WorkItem | null, projectId: string, step: FlowStep | undefined, target: string | undefined, modes: string[]) {
+  const docs: Doc[] = [];
+  const excluded: string[] = [];
+  const warnings: string[] = [];
+  const project = await projectDocs(projectId, { adrBodies: agent === 'goldfish' || agent === 'scout' });
+  const glossary = project.filter((d) => d.path === 'GLOSSARY.md');
+  if (!w) return { docs: project, excluded, warnings };
+  const mine = await itemDocs(w);
+  switch (agent) {
+    case 'elephant':
+    case 'scout':
+    case 'scribe':
+      docs.push(...glossary, ...project.filter((d) => d.path.startsWith('docs/adr/')), ...mine);
+      break;
+    case 'builder': {
+      const wanted = new Set(['ticket.md', 'report.md', 'debug-log.md', 'spec.md', 'examples.md', target ?? '']);
+      docs.push(...glossary, ...mine.filter((d) => wanted.has(d.path)));
+      excluded.push(...mine.filter((d) => !wanted.has(d.path)).map((d) => d.path));
+      if (w.parent_id) {
+        const parent = await getWorkItem(w.parent_id);
+        const pdocs = await itemDocs(parent);
+        docs.push(...pdocs.filter((d) => ['spec.md', 'examples.md', 'ux.md'].includes(d.path)).map((d) => ({ ...d, path: `parent/${d.path}` })));
+      }
+      break;
+    }
+    case 'goldfish': {
+      const reviews = new Set(step?.reviews ?? (target ? [] : []));
+      docs.push(...glossary, ...project.filter((d) => d.path.startsWith('docs/adr/')));
+      for (const d of mine) {
+        if (reviews.has(d.path)) docs.push(d);
+        else excluded.push(d.path);
+      }
+      if (w.parent_id && modes.includes('verify')) {
+        const parent = await getWorkItem(w.parent_id);
+        const pdocs = await itemDocs(parent);
+        docs.push(...pdocs.filter((d) => ['spec.md', 'examples.md'].includes(d.path)).map((d) => ({ ...d, path: `parent/${d.path}` })));
+      }
+      if (modes.includes('verify')) {
+        const diff = await prDiffForWorkItem(w).catch((e) => {
+          warnings.push(`Could not fetch the PR diff: ${(e as Error).message}`);
+          return undefined;
+        });
+        if (diff) docs.push({ path: `diff/${diff.name}`, content: diff.diff });
+        else warnings.push('No pull request is linked, so the goldfish cannot see the diff. Link one under Links.');
+      }
+      break;
+    }
+  }
+  return { docs, excluded: [...new Set(excluded)], warnings };
+}
+
+async function pickProvider(projectId: string, agent: AgentName, providerId?: string) {
+  const [p] = await sql<{ settings: Record<string, string> }[]>`select settings from projects where id = ${projectId}`;
+  const preferred = providerId ?? (agent === 'goldfish' ? p.settings.goldfish_provider_id : undefined) ?? p.settings.default_provider_id;
+  const rows = await sql<ProviderRow[]>`select * from ai_providers where project_id = ${projectId} order by created_at`;
+  const chosen = rows.find((r) => r.id === preferred) ?? rows.find((r) => r.kind !== 'mock') ?? rows[0];
+  if (!chosen) throw httpError(400, 'No AI provider configured for this project (Settings > AI providers)');
+  return chosen;
+}
+
+const VERDICT = /verdict\s*[:\-]?\s*\**\s*(PASS|FAIL|GO|NO-GO|NEEDS-HUMAN)/i;
+
+export type StartRun = {
+  projectId: string;
+  workItemId?: string | null;
+  stepId?: string;
+  agent: AgentName;
+  skill?: string;
+  modes?: string[];
+  providerId?: string;
+  instructions?: string;
+  target?: string;
+  chat?: boolean;
+  userId: string;
+};
+
+export async function startRun(input: StartRun) {
+  const w = input.workItemId ? await getWorkItem(input.workItemId) : null;
+  let step: FlowStep | undefined;
+  if (w && input.stepId) {
+    const flowItem = await getLibraryItem(w.project_id, 'flow', w.flow_key);
+    step = (JSON.parse(flowItem.content).steps as FlowStep[]).find((s) => s.id === input.stepId);
+    if (!step) throw httpError(400, 'Unknown step');
+  }
+  const agent = (step?.agent ?? input.agent) as AgentName;
+  const skill = input.skill ?? step?.skill;
+  const modes = input.modes ?? step?.modes ?? [];
+  const agentItem = await getLibraryItem(input.projectId, 'agent', agent);
+  if (!agentItem) throw httpError(400, `Unknown agent ${agent}`);
+  const skillItem = skill ? await getLibraryItem(input.projectId, 'skill', skill) : undefined;
+  if (skill && !skillItem) throw httpError(400, `Unknown skill ${skill}`);
+  const houseRules = await getLibraryItem(input.projectId, 'prompt', 'house-rules');
+  const tier = (String(parseFrontmatter(agentItem.content).meta.tier ?? 'mid') as Tier);
+  const provider = await pickProvider(input.projectId, agent, input.providerId);
+  const model = modelFor(provider, tier);
+
+  const rawTarget = input.chat ? undefined : input.target ?? step?.artifact ?? (skill ? SKILL_ARTIFACT[skill] : undefined);
+  const resolved = rawTarget ? await resolvePath(input.projectId, w, rawTarget) : undefined;
+  const ctx = await buildContext(agent, w, input.projectId, step, resolved?.path, modes);
+
+  // Model diversity: warn when the goldfish runs on the model that wrote what it reviews.
+  if (agent === 'goldfish' && w) {
+    const authors = await sql`
+      select distinct r.model from agent_runs r join artifacts a on a.id = r.artifact_id
+      where a.work_item_id = ${w.id} and a.path = any(${step?.reviews ?? []}) and r.status = 'succeeded'`;
+    if (authors.some((a) => a.model === model)) ctx.warnings.push(`Same model (${model}) wrote the reviewed artifacts: correlated blind spots. Prefer a different provider for the goldfish (Settings).`);
+  }
+
+  let thread: ChatTurn[] = [];
+  if (CONTEXT_POLICY[agent].thread && w) {
+    const msgs = await sql`
+      select m.body, m.agent, u.name, coalesce(pm.roles, '{}') as roles from messages m
+      left join users u on u.id = m.user_id left join project_members pm on pm.user_id = m.user_id and pm.project_id = ${input.projectId}
+      where m.work_item_id = ${w.id} order by m.created_at desc limit 40`;
+    thread = msgs.reverse().map((m) => (m.agent ? { role: 'assistant', content: m.body } : { role: 'user', content: `${m.name} (${(m.roles as string[]).join('/').toUpperCase() || 'member'}): ${m.body}` }));
+  }
+
+  const system = [
+    `You are the ${agent} agent in Behave, a workspace where humans orchestrate, agents work and humans review.`,
+    parseFrontmatter(agentItem.content).body,
+    skillItem ? `\n# Skill: ${skill}\n${skillBody(skillItem.content)}` : '',
+    modes.length ? `\nReview modes for this run: ${modes.join(', ')}. Start the document with "Verdict: <PASS|FAIL|GO|NO-GO>".` : '',
+    houseRules ? `\n# House rules (AGENTS.md)\n${houseRules.content}` : '',
+    `\n# What you may see\n${CONTEXT_POLICY[agent].sees}. You never see: ${CONTEXT_POLICY[agent].never}.`,
+    input.chat
+      ? '\nYou are replying in the work item thread with humans. Be brief. Ask at most one question at a time.'
+      : `\n# Output\nReturn ONLY the complete markdown for \`${resolved?.path}\`. No preamble. If the document already exists, return the full revised document.`,
+  ].filter(Boolean).join('\n');
+
+  const docBlock = ctx.docs.map((d) => `<document path="${d.path}">\n${d.content}\n</document>`).join('\n\n');
+  const header = w ? `Work item #${w.number}: ${w.title}\nFlow: ${w.flow_key}, tier ${w.tier}, stage ${w.stage}\n${w.summary}` : '';
+  const ask = [header, docBlock ? `\n${docBlock}` : '', step ? `\nCurrent step: ${step.title}` : '', input.instructions ? `\nInstructions from the human: ${input.instructions}` : ''].join('\n');
+  const messages: ChatTurn[] = input.chat ? [{ role: 'user', content: ask + '\n\n(Thread follows.)' }, { role: 'assistant', content: 'Understood.' }, ...thread] : [{ role: 'user', content: ask }];
+  if (messages[messages.length - 1].role !== 'user') messages.push({ role: 'user', content: input.instructions ?? 'Continue.' });
+
+  const manifest = {
+    agent, tier, skill, modes, target: resolved?.path,
+    documents: ctx.docs.map((d) => ({ path: d.path, version: d.version ?? null, chars: d.content.length })),
+    excluded: ctx.excluded,
+    thread: thread.length,
+    warnings: ctx.warnings,
+    policy: CONTEXT_POLICY[agent],
+  };
+  const [run] = await sql`
+    insert into agent_runs (project_id, work_item_id, step_id, agent, skill, mode, provider_id, provider_label, model, status, context, instructions, created_by)
+    values (${input.projectId}, ${w?.id ?? null}, ${step?.id ?? null}, ${agent}, ${skill ?? null}, ${modes.join(',') || null}, ${provider.id},
+            ${provider.name}, ${model}, 'running', ${sql.json(manifest as never)}, ${input.instructions ?? null}, ${input.userId})
+    returning *`;
+  publish({ projectId: input.projectId, type: 'run.updated', id: run.id, workItemId: w?.id });
+  await logActivity({ projectId: input.projectId, workItemId: w?.id, userId: input.userId, agent, action: 'run.started', summary: `started ${agent}${skill ? ' · ' + skill : ''}${w ? ' on #' + w.number : ''} (${provider.name} / ${model})` });
+
+  void execute(run.id, provider, {
+    tier, system, messages, w, resolved, chat: !!input.chat, userId: input.userId, projectId: input.projectId, agent, skill, modes,
+    mock: { agent, skill, skillBody: skillItem ? skillBody(skillItem.content) : undefined, modes, documents: [...ctx.docs, { path: '#thread', content: thread.map((t) => t.content).join('\n') }], target: resolved?.path, lastUserMessage: input.instructions ?? [...thread].reverse().find((t) => t.role === 'user')?.content },
+  });
+  return run;
+}
+
+async function execute(
+  runId: string,
+  provider: ProviderRow,
+  o: {
+    tier: Tier; system: string; messages: ChatTurn[]; w: WorkItem | null; resolved?: { workItemId: string | null; path: string };
+    chat: boolean; userId: string; projectId: string; agent: AgentName; skill?: string; modes: string[];
+    mock: Parameters<typeof generate>[1]['mock'];
+  },
+) {
+  let pending = '';
+  let all = '';
+  const flush = () => {
+    if (!pending) return;
+    publish({ projectId: o.projectId, type: 'run.delta', id: runId, workItemId: o.w?.id, data: pending });
+    pending = '';
+  };
+  const timer = setInterval(flush, 150);
+  try {
+    const result = await generate(provider, {
+      tier: o.tier, system: o.system, messages: o.messages, mock: o.mock,
+      onDelta: (t) => {
+        pending += t;
+        all += t;
+      },
+    });
+    clearInterval(timer);
+    flush();
+    const text = result.text || all;
+    const verdict = text.match(VERDICT)?.[1]?.toUpperCase() ?? null;
+    let artifactId: string | null = null;
+    if (o.chat && o.w) {
+      const [m] = await sql`insert into messages (work_item_id, agent, run_id, body) values (${o.w.id}, ${o.agent}, ${runId}, ${text}) returning id`;
+      publish({ projectId: o.projectId, type: 'message.created', id: m.id, workItemId: o.w.id });
+    } else if (o.resolved) {
+      const a = await getOrCreateArtifact(o.projectId, o.resolved.workItemId, o.resolved.path, null);
+      await writeVersion(a.id, text.trim() + '\n', { userId: null, source: 'agent', runId, note: `${o.agent}${o.skill ? ' · ' + o.skill : ''}` });
+      artifactId = a.id;
+    }
+    await sql`
+      update agent_runs set status = 'succeeded', output = ${text}, verdict = ${verdict}, artifact_id = ${artifactId}, model = ${result.model},
+        tokens_in = ${result.tokensIn ?? null}, tokens_out = ${result.tokensOut ?? null}, finished_at = now()
+      where id = ${runId}`;
+    await logActivity({
+      projectId: o.projectId, workItemId: o.w?.id, agent: o.agent, action: 'run.succeeded',
+      summary: `${o.agent} finished${o.resolved ? ' → ' + o.resolved.path : ''}${verdict ? ' · verdict ' + verdict : ''}`,
+    });
+  } catch (e) {
+    clearInterval(timer);
+    flush();
+    await sql`update agent_runs set status = 'failed', error = ${(e as Error).message}, output = ${all}, finished_at = now() where id = ${runId}`;
+    await logActivity({ projectId: o.projectId, workItemId: o.w?.id, agent: o.agent, action: 'run.failed', summary: `${o.agent} failed: ${(e as Error).message.slice(0, 200)}` });
+  }
+  publish({ projectId: o.projectId, type: 'run.updated', id: runId, workItemId: o.w?.id });
+}

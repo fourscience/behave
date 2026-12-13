@@ -1,0 +1,177 @@
+// End-to-end API test of the core loop: humans orchestrate, agents work, humans review.
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { FastifyInstance } from 'fastify';
+import { sql, migrate } from '../src/db.ts';
+import { seedBuiltins } from '../src/library.ts';
+import { buildApp } from '../src/app.ts';
+import { parseSlices } from '../src/workitems.ts';
+
+let app: FastifyInstance;
+const jar: Record<string, string> = {};
+
+async function call(who: string, method: string, url: string, payload?: unknown) {
+  const res = await app.inject({ method: method as never, url, payload: payload as never, headers: jar[who] ? { cookie: jar[who] } : {} });
+  const set = res.headers['set-cookie'];
+  if (set) jar[who] = (Array.isArray(set) ? set[0] : set).split(';')[0];
+  return { status: res.statusCode, body: res.body ? JSON.parse(res.body) : null };
+}
+const waitFor = async (fn: () => Promise<boolean>) => {
+  for (let i = 0; i < 100; i++) {
+    if (await fn()) return;
+    await new Promise((r) => setTimeout(r, 50));
+  }
+  throw new Error('timeout');
+};
+
+beforeAll(async () => {
+  await sql`drop schema public cascade`;
+  await sql`create schema public`;
+  await migrate();
+  await seedBuiltins();
+  app = await buildApp();
+});
+afterAll(async () => {
+  await app?.close();
+  await sql.end();
+});
+
+describe('behave core loop', () => {
+  let itemId = '';
+  let pmUserId = '';
+
+  it('first user becomes admin, others join by invite with roles', async () => {
+    const a = await call('po', 'POST', '/api/auth/signup', { email: 'po@example.com', name: 'Pat PO', password: 'password1' });
+    expect(a.status).toBe(200);
+    expect(a.body.user.is_admin).toBe(true);
+    const p = await call('po', 'POST', '/api/projects', { key: 'beh', name: 'Behave', roles: ['po'] });
+    expect(p.body.key).toBe('BEH');
+    const inv = await call('po', 'POST', '/api/projects/BEH/invites', { access: 'editor', roles: ['dev', 'qa'] });
+    const b = await call('dev', 'POST', '/api/auth/signup', { email: 'dev@example.com', name: 'Dana Dev', password: 'password1' });
+    expect(b.body.user.is_admin).toBe(false);
+    pmUserId = b.body.user.id;
+    expect((await call('dev', 'POST', `/api/invites/${inv.body.token}/accept`)).body.key).toBe('BEH');
+    const m = await call('po', 'GET', '/api/projects/BEH/members');
+    expect(m.body.members).toHaveLength(2);
+  });
+
+  it('outsiders cannot see the project', async () => {
+    await call('x', 'POST', '/api/auth/signup', { email: 'x@example.com', name: 'X', password: 'password1' });
+    expect((await call('x', 'GET', '/api/projects/BEH')).status).toBe(404);
+  });
+
+  it('creates a feature work item with its flow steps and gates', async () => {
+    const w = await call('po', 'POST', '/api/projects/BEH/work-items', { title: 'Offline mode', summary: 'Field staff lose work', flow_key: 'flow-feature' });
+    expect(w.status).toBe(200);
+    itemId = w.body.id;
+    const d = await call('po', 'GET', `/api/work-items/${itemId}`);
+    expect(d.body.stage).toBe('discover');
+    expect(d.body.gates.map((g: { gate_key: string }) => g.gate_key)).toEqual(expect.arrayContaining(['G1', 'G2', 'G3', 'G4', 'G5'].filter((g) => g !== 'G3')));
+    expect(d.body.artifacts.some((a: { path: string }) => a.path === 'brief.md')).toBe(true);
+  });
+
+  it('runs an agent on a step and writes the artifact as a new version', async () => {
+    const r = await call('po', 'POST', `/api/work-items/${itemId}/runs`, { stepId: 'frame' });
+    expect(r.status).toBe(200);
+    await waitFor(async () => (await call('po', 'GET', `/api/runs/${r.body.id}`)).body.status !== 'running');
+    const run = (await call('po', 'GET', `/api/runs/${r.body.id}`)).body;
+    expect(run.status).toBe('succeeded');
+    expect(run.context.target).toBe('brief.md');
+  });
+
+  it('the goldfish never sees the thread or unrelated artifacts', async () => {
+    await call('po', 'POST', `/api/work-items/${itemId}/messages`, { body: 'secret author reasoning' });
+    await call('po', 'POST', '/api/projects/BEH/artifacts', { path: 'handoff.md', work_item_id: itemId, content: '# handoff' });
+    const r = await call('po', 'POST', `/api/work-items/${itemId}/runs`, { stepId: 'review-brief' });
+    await waitFor(async () => (await call('po', 'GET', `/api/runs/${r.body.id}`)).body.status !== 'running');
+    const run = (await call('po', 'GET', `/api/runs/${r.body.id}`)).body;
+    expect(run.agent).toBe('goldfish');
+    expect(run.context.thread).toBe(0);
+    expect(run.context.documents.map((d: { path: string }) => d.path)).not.toContain('handoff.md');
+    expect(run.context.excluded).toContain('handoff.md');
+    expect(run.verdict).toBeTruthy();
+  });
+
+  it('board cannot move past an unapproved gate', async () => {
+    const r = await call('po', 'POST', `/api/work-items/${itemId}/move`, { stage: 'specify' });
+    expect(r.status).toBe(409);
+    expect(r.body.error).toMatch(/G1 Bet/);
+  });
+
+  it('gate needs the role, and the signer must have read the evidence', async () => {
+    const wrongRole = await call('dev', 'POST', `/api/work-items/${itemId}/gates/g1`, { role: 'po', decision: 'approve' });
+    expect(wrongRole.status).toBe(403);
+    const unread = await call('po', 'POST', `/api/work-items/${itemId}/gates/g1`, { role: 'po', decision: 'approve' });
+    expect(unread.status).toBe(412);
+    expect(unread.body.error).toMatch(/read brief.md/);
+    const d = await call('po', 'GET', `/api/work-items/${itemId}`);
+    for (const a of d.body.artifacts.filter((x: { path: string }) => ['brief.md', 'review/brief.md'].includes(x.path))) await call('po', 'POST', `/api/artifacts/${a.id}/read`);
+    const ok = await call('po', 'POST', `/api/work-items/${itemId}/gates/g1`, { role: 'po', decision: 'approve', comment: 'worth a 6-week bet' });
+    expect(ok.status).toBe(200);
+    expect(ok.body.status).toBe('approved');
+  });
+
+  it('after G1 the item can move to specify, but not past G2', async () => {
+    expect((await call('po', 'POST', `/api/work-items/${itemId}/move`, { stage: 'specify' })).body.stage).toBe('specify');
+    expect((await call('po', 'POST', `/api/work-items/${itemId}/move`, { stage: 'plan' })).status).toBe(409);
+  });
+
+  it('gates cannot be marked done directly; required steps cannot be skipped', async () => {
+    expect((await call('po', 'POST', `/api/work-items/${itemId}/steps/g2`, { status: 'done' })).status).toBe(400);
+    expect((await call('po', 'POST', `/api/work-items/${itemId}/steps/spec`, { status: 'skipped' })).status).toBe(400);
+    expect((await call('po', 'POST', `/api/work-items/${itemId}/steps/ux-states`, { status: 'skipped' })).status).toBe(200);
+  });
+
+  it('slices.md becomes child lite work items', async () => {
+    const d = await call('dev', 'GET', `/api/work-items/${itemId}`);
+    expect(d.status).toBe(200);
+    await call('dev', 'POST', '/api/projects/BEH/artifacts', { path: 'slices.md', work_item_id: itemId, content: '# Slices\n\n## Cache the last form\nGiven offline When I save Then it is queued\n\n## Sync on reconnect\nGiven queued forms When online Then they upload\n' });
+    const r = await call('dev', 'POST', `/api/work-items/${itemId}/slices`);
+    expect(r.body.created).toBe(2);
+    const again = await call('dev', 'POST', `/api/work-items/${itemId}/slices`);
+    expect(again.body.created).toBe(0);
+    expect(parseSlices('1. First thing - do it\n2. Second')).toHaveLength(2);
+  });
+
+  it('G4 requires a peer: the rollout author cannot approve it', async () => {
+    const lite = await call('dev', 'POST', '/api/projects/BEH/work-items', { title: 'Risky thing', flow_key: 'flow-risky-release' });
+    const a = await call('dev', 'POST', '/api/projects/BEH/artifacts', { path: 'rollout.md', work_item_id: lite.body.id, content: '# Rollout' });
+    await call('dev', 'POST', `/api/artifacts/${a.body.id}/read`);
+    const r = await call('dev', 'POST', `/api/work-items/${lite.body.id}/gates/g4`, { role: 'dev', decision: 'approve' });
+    expect(r.status).toBe(412);
+    expect(r.body.error).toMatch(/peer/);
+    const o = await call('dev', 'POST', `/api/work-items/${lite.body.id}/gates/g4`, { role: 'dev', decision: 'approve', override_reason: 'solo team, accepted risk' });
+    expect(o.status).toBe(200);
+    const act = await call('po', 'GET', '/api/projects/BEH/activity');
+    expect(act.body.some((x: { summary: string }) => x.summary.includes('override: solo team'))).toBe(true);
+  });
+
+  it('library items can be customized per project and validated', async () => {
+    const bad = await call('po', 'PUT', '/api/projects/BEH/library/skill/grill', { content: '---\nname: other\ndescription: x\n---\nbody' });
+    expect(bad.status).toBe(400);
+    const good = await call('po', 'PUT', '/api/projects/BEH/library/skill/grill', { content: '---\nname: grill\ndescription: Our grill\n---\n# grill\nAsk about money first.' });
+    expect(good.status).toBe(200);
+    const lib = await call('po', 'GET', '/api/projects/BEH/library?type=skill');
+    const grill = lib.body.find((s: { name: string }) => s.name === 'grill');
+    expect(grill.builtin).toBe(false);
+    expect(grill.overridden).toBe(true);
+    expect((await call('dev', 'PUT', '/api/projects/BEH/library/skill/grill', { content: 'x' })).status).toBe(403);
+  });
+
+  it('exports skills and agents for Claude Code and Copilot', async () => {
+    const files = (await call('po', 'GET', '/api/projects/BEH/export/files')).body as string[];
+    expect(files).toEqual(expect.arrayContaining(['AGENTS.md', 'CLAUDE.md', '.claude/agents/goldfish.md', '.github/agents/goldfish.agent.md', '.claude/skills/grill/SKILL.md', '.mcp.json', 'GLOSSARY.md']));
+    expect(files.some((f) => f.startsWith('work/1-offline-mode/'))).toBe(true);
+  });
+
+  it('API tokens authenticate the MCP endpoint', async () => {
+    const t = await call('dev', 'POST', '/api/auth/tokens', { name: 'claude code' });
+    const res = await app.inject({
+      method: 'POST', url: '/mcp',
+      headers: { authorization: `Bearer ${t.body.token}`, accept: 'application/json, text/event-stream', 'content-type': 'application/json' },
+      payload: { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'get_work_item', arguments: { key: 'BEH-1' } } },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.body).toContain('Offline mode');
+    expect(pmUserId).toBeTruthy();
+  });
+});

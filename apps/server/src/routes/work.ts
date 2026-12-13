@@ -1,0 +1,235 @@
+import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { z } from 'zod';
+import { sql } from '../db.ts';
+import { httpError, projectIdFromKey, requireProject } from '../auth.ts';
+import { AGENTS, PHASES, ROLES, STAGES, GATES } from '../domain.ts';
+import { getFlow } from '../library.ts';
+import { createSlices, createWorkItem, getWorkItem, moveToStage, recompute, setStepStatus } from '../workitems.ts';
+import { gateChecks, gatesForItem, signGate } from '../gates.ts';
+import { CONTEXT_POLICY, startRun } from '../agents/runner.ts';
+import { publish } from '../hub.ts';
+import { logActivity } from '../activity.ts';
+import { getOrCreateArtifact, resolvePath, writeVersion } from '../artifacts.ts';
+
+export async function loadItem(req: FastifyRequest, id: string, min: 'viewer' | 'editor' | 'admin' = 'viewer') {
+  const w = await getWorkItem(id);
+  const { user, member } = await requireProject(req, w.project_id, min);
+  return { w, user, member };
+}
+
+export function workRoutes(app: FastifyInstance) {
+  app.get('/api/meta', async () => ({ roles: ROLES, agents: AGENTS, phases: PHASES, stages: STAGES, gates: GATES, contextPolicy: CONTEXT_POLICY }));
+
+  app.get('/api/projects/:key/work-items', async (req) => {
+    const id = await projectIdFromKey((req.params as { key: string }).key);
+    await requireProject(req, id);
+    const q = req.query as { status?: string; parent?: string };
+    return sql`
+      select w.*, u.name as assignee_name, p.number as parent_number,
+        (select count(*)::int from work_items c where c.parent_id = w.id) as children,
+        (select count(*)::int from work_items c where c.parent_id = w.id and c.status = 'done') as children_done,
+        (select json_agg(json_build_object('step_id', g.step_id, 'gate_key', g.gate_key, 'status', g.status)) from gates g where g.work_item_id = w.id) as gates,
+        (select s.step_id from work_item_steps s where s.work_item_id = w.id and s.status = 'active' limit 1) as active_step,
+        (select json_agg(json_build_object('kind', l.kind, 'external_id', l.external_id, 'url', l.url, 'state', l.state)) from external_links l where l.work_item_id = w.id) as links,
+        (select count(*)::int from agent_runs r where r.work_item_id = w.id and r.status = 'running') as running
+      from work_items w left join users u on u.id = w.assignee_id left join work_items p on p.id = w.parent_id
+      where w.project_id = ${id}
+        ${q.status === 'all' ? sql`` : q.status ? sql`and w.status = ${q.status}` : sql`and w.status <> 'dropped'`}
+      order by w.position, w.number`;
+  });
+
+  app.post('/api/projects/:key/work-items', async (req) => {
+    const pid = await projectIdFromKey((req.params as { key: string }).key);
+    const { user } = await requireProject(req, pid, 'editor');
+    const body = z.object({
+      title: z.string().min(1).max(200),
+      summary: z.string().default(''),
+      flow_key: z.string().default('flow-lite'),
+      tier: z.enum(['lite', 'standard', 'risky']).optional(),
+      parent_id: z.string().uuid().nullish(),
+    }).parse(req.body);
+    return createWorkItem({ projectId: pid, userId: user.id, title: body.title, summary: body.summary, flowKey: body.flow_key, tier: body.tier, parentId: body.parent_id });
+  });
+
+  app.get('/api/work-items/:id', async (req) => {
+    const { w, member } = await loadItem(req, (req.params as { id: string }).id);
+    const flow = await getFlow(w.project_id, w.flow_key);
+    const steps = await sql`select s.*, u.name as updated_by_name from work_item_steps s left join users u on u.id = s.updated_by where work_item_id = ${w.id}`;
+    const artifacts = await sql`
+      select a.id, a.path, a.kind, a.title, a.version, a.updated_at, a.work_item_id, length(a.content)::int as size,
+        (select version from artifact_reads r where r.artifact_id = a.id and r.user_id = ${req.user!.id}) as my_read_version
+      from artifacts a where a.work_item_id = ${w.id} or (a.project_id = ${w.project_id} and a.work_item_id is null and a.path not like 'docs/adr/0000%')
+      order by a.work_item_id nulls last, a.path`;
+    const children = await sql`select id, number, title, stage, status, flow_key from work_items where parent_id = ${w.id} order by number`;
+    const parent = w.parent_id ? (await sql`select id, number, title from work_items where id = ${w.parent_id}`)[0] : null;
+    const links = await sql`select * from external_links where work_item_id = ${w.id} order by updated_at desc`;
+    const [project] = await sql`select key, name from projects where id = ${w.project_id}`;
+    const [assignee] = w.assignee_id ? await sql`select id, name from users where id = ${w.assignee_id}` : [null];
+    return { ...w, project, assignee, flow, steps, gates: await gatesForItem(w.id), artifacts, children, parent, links, me: member };
+  });
+
+  app.patch('/api/work-items/:id', async (req) => {
+    const { w, user } = await loadItem(req, (req.params as { id: string }).id, 'editor');
+    const body = z.object({
+      title: z.string().min(1).optional(),
+      summary: z.string().optional(),
+      assignee_id: z.string().uuid().nullable().optional(),
+      tier: z.enum(['lite', 'standard', 'risky']).optional(),
+      status: z.enum(['active', 'dropped']).optional(),
+      position: z.number().optional(),
+    }).parse(req.body);
+    await sql`
+      update work_items set title = coalesce(${body.title ?? null}, title), summary = coalesce(${body.summary ?? null}, summary),
+        assignee_id = ${body.assignee_id === undefined ? sql`assignee_id` : body.assignee_id},
+        tier = coalesce(${body.tier ?? null}, tier), status = coalesce(${body.status ?? null}, status),
+        position = coalesce(${body.position ?? null}, position), updated_at = now()
+      where id = ${w.id}`;
+    const changed = Object.keys(body).filter((k) => k !== 'position');
+    if (changed.length) await logActivity({ projectId: w.project_id, workItemId: w.id, userId: user.id, action: 'work_item.updated', summary: `updated ${changed.join(', ')} of #${w.number}` });
+    if (body.tier === 'risky' && w.tier !== 'risky') await logActivity({ projectId: w.project_id, workItemId: w.id, userId: user.id, action: 'work_item.escalated', summary: `#${w.number} is now tier risky: use the risky-release flow for its release` });
+    publish({ projectId: w.project_id, type: 'work_item.updated', id: w.id });
+    return { ok: true };
+  });
+
+  app.post('/api/work-items/:id/steps/:stepId', async (req) => {
+    const { id, stepId } = req.params as { id: string; stepId: string };
+    const { w, user } = await loadItem(req, id, 'editor');
+    const { status, note } = z.object({ status: z.enum(['todo', 'active', 'done', 'skipped']), note: z.string().optional() }).parse(req.body);
+    const flow = await getFlow(w.project_id, w.flow_key);
+    const step = flow.steps.find((s) => s.id === stepId);
+    if (!step) throw httpError(404, 'Unknown step');
+    return setStepStatus(w, step, status, user.id, note);
+  });
+
+  app.post('/api/work-items/:id/move', async (req) => {
+    const { w, user } = await loadItem(req, (req.params as { id: string }).id, 'editor');
+    const { stage } = z.object({ stage: z.string() }).parse(req.body);
+    return moveToStage(w, await getFlow(w.project_id, w.flow_key), stage, user.id);
+  });
+
+  app.post('/api/work-items/:id/slices', async (req) => {
+    const { w, user } = await loadItem(req, (req.params as { id: string }).id, 'editor');
+    const created = await createSlices(w, user.id);
+    await recompute(w.id);
+    return { created: created.length };
+  });
+
+  // Gates
+  app.get('/api/work-items/:id/gates/:stepId/checks', async (req) => {
+    const { id, stepId } = req.params as { id: string; stepId: string };
+    const { w, user } = await loadItem(req, id);
+    const step = (await getFlow(w.project_id, w.flow_key)).steps.find((s) => s.id === stepId);
+    if (!step?.gate) throw httpError(404, 'Not a gate');
+    return gateChecks(w, step, user.id);
+  });
+
+  app.post('/api/work-items/:id/gates/:stepId', async (req, reply) => {
+    const { id, stepId } = req.params as { id: string; stepId: string };
+    const { w, user, member } = await loadItem(req, id, 'editor');
+    const body = z.object({ role: z.enum(ROLES), decision: z.enum(['approve', 'reject']), comment: z.string().optional(), override_reason: z.string().optional() }).parse(req.body);
+    const step = (await getFlow(w.project_id, w.flow_key)).steps.find((s) => s.id === stepId);
+    if (!step) throw httpError(404, 'Unknown step');
+    try {
+      return await signGate({ w, step, userId: user.id, userName: user.name, userRoles: member.roles, role: body.role, decision: body.decision, comment: body.comment, overrideReason: body.override_reason });
+    } catch (e) {
+      const err = e as Error & { statusCode?: number; checks?: unknown };
+      if (err.checks) return reply.code(412).send({ error: err.message, checks: err.checks });
+      throw e;
+    }
+  });
+
+  // Thread: humans and the elephant
+  app.get('/api/work-items/:id/messages', async (req) => {
+    const { w } = await loadItem(req, (req.params as { id: string }).id);
+    return sql`
+      select m.*, u.name as user_name from messages m left join users u on u.id = m.user_id
+      where m.work_item_id = ${w.id} order by m.created_at`;
+  });
+
+  app.post('/api/work-items/:id/messages', async (req) => {
+    const { w, user } = await loadItem(req, (req.params as { id: string }).id, 'editor');
+    const body = z.object({ body: z.string().min(1), ask: z.object({ skill: z.string().optional(), providerId: z.string().optional() }).optional() }).parse(req.body);
+    const [m] = await sql`insert into messages (work_item_id, user_id, body) values (${w.id}, ${user.id}, ${body.body}) returning *`;
+    publish({ projectId: w.project_id, type: 'message.created', id: m.id, workItemId: w.id });
+    if (body.ask) await startRun({ projectId: w.project_id, workItemId: w.id, agent: 'elephant', skill: body.ask.skill, providerId: body.ask.providerId, chat: true, userId: user.id });
+    return m;
+  });
+
+  app.post('/api/messages/:id/save', async (req) => {
+    const [m] = await sql`select * from messages where id = ${(req.params as { id: string }).id}`;
+    if (!m) throw httpError(404, 'Message not found');
+    const { w, user } = await loadItem(req, m.work_item_id, 'editor');
+    const { path, mode } = z.object({ path: z.string().min(1), mode: z.enum(['append', 'replace']).default('append') }).parse(req.body);
+    const r = await resolvePath(w.project_id, w, path);
+    const a = await getOrCreateArtifact(w.project_id, r.workItemId, r.path, user.id);
+    const [cur] = await sql`select content from artifacts where id = ${a.id}`;
+    const content = mode === 'append' && cur.content.trim() ? `${cur.content.trimEnd()}\n\n${m.body}\n` : `${m.body}\n`;
+    await writeVersion(a.id, content, { userId: user.id, source: 'human', note: 'saved from thread' });
+    return { artifactId: a.id };
+  });
+
+  // Agent runs
+  app.post('/api/work-items/:id/runs', async (req) => {
+    const { w, user } = await loadItem(req, (req.params as { id: string }).id, 'editor');
+    const body = z.object({
+      stepId: z.string().optional(),
+      agent: z.enum(AGENTS).default('elephant'),
+      skill: z.string().optional(),
+      modes: z.array(z.string()).optional(),
+      providerId: z.string().uuid().optional(),
+      instructions: z.string().optional(),
+      target: z.string().optional(),
+    }).parse(req.body);
+    return startRun({ projectId: w.project_id, workItemId: w.id, ...body, userId: user.id });
+  });
+
+  app.get('/api/projects/:key/runs', async (req) => {
+    const pid = await projectIdFromKey((req.params as { key: string }).key);
+    await requireProject(req, pid);
+    const q = req.query as { workItem?: string };
+    return sql`
+      select r.id, r.work_item_id, r.step_id, r.agent, r.skill, r.mode, r.provider_label, r.model, r.status, r.verdict, r.error,
+        r.tokens_in, r.tokens_out, r.created_at, r.finished_at, r.artifact_id, r.context, u.name as created_by_name, w.number as work_item_number, w.title as work_item_title,
+        a.path as artifact_path
+      from agent_runs r left join users u on u.id = r.created_by left join work_items w on w.id = r.work_item_id left join artifacts a on a.id = r.artifact_id
+      where r.project_id = ${pid} ${q.workItem ? sql`and r.work_item_id = ${q.workItem}` : sql``}
+      order by r.created_at desc limit 100`;
+  });
+
+  app.get('/api/runs/:id', async (req) => {
+    const [r] = await sql`select * from agent_runs where id = ${(req.params as { id: string }).id}`;
+    if (!r) throw httpError(404, 'Run not found');
+    await requireProject(req, r.project_id);
+    return r;
+  });
+
+  // Inbox: what is waiting for me across projects (gates for my roles, runs to accept, assigned items)
+  app.get('/api/inbox', async (req) => {
+    const user = req.user;
+    if (!user) throw httpError(401, 'Sign in first');
+    const memberships = await sql`select m.project_id, m.roles, p.key, p.name from project_members m join projects p on p.id = m.project_id where m.user_id = ${user.id}`;
+    const gates = [];
+    for (const m of memberships) {
+      const rows = await sql`
+        select g.step_id, g.gate_key, g.status, w.id as work_item_id, w.number, w.title, w.flow_key, w.stage
+        from gates g join work_items w on w.id = g.work_item_id join work_item_steps s on s.work_item_id = w.id and s.step_id = g.step_id
+        where w.project_id = ${m.project_id} and w.status = 'active' and g.status <> 'approved' and s.status = 'active'`;
+      for (const r of rows) {
+        const flow = await getFlow(m.project_id, r.flow_key);
+        const step = flow.steps.find((s) => s.id === r.step_id);
+        const roles = [...(step?.gate?.signers ?? []), ...(step?.gate?.optionalSigners ?? [])].filter((x) => (m.roles as string[]).includes(x));
+        if (!roles.length) continue;
+        const [signed] = await sql`select 1 from gate_signoffs s join gates g on g.id = s.gate_id where g.work_item_id = ${r.work_item_id} and g.step_id = ${r.step_id} and s.user_id = ${user.id}`;
+        if (!signed) gates.push({ ...r, project_key: m.key, project_name: m.name, title_step: step?.title, my_roles: roles });
+      }
+    }
+    const assigned = await sql`
+      select w.id, w.number, w.title, w.stage, p.key as project_key from work_items w join projects p on p.id = w.project_id
+      where w.assignee_id = ${user.id} and w.status = 'active' order by w.updated_at desc limit 50`;
+    const myRuns = await sql`
+      select r.id, r.agent, r.skill, r.status, r.verdict, r.created_at, w.number, w.title, p.key as project_key, r.work_item_id
+      from agent_runs r join projects p on p.id = r.project_id left join work_items w on w.id = r.work_item_id
+      where r.created_by = ${user.id} order by r.created_at desc limit 10`;
+    return { gates, assigned, runs: myRuns };
+  });
+}
