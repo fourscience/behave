@@ -1,0 +1,118 @@
+import { useEffect, type ReactNode } from 'react';
+import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
+import { X, Sunrise, Sun, Sunset, Moon, Loader2 } from 'lucide-react';
+import type { Role } from '../lib/types.ts';
+
+export const ROLE_LABEL: Record<Role, string> = { po: 'PO', pm: 'PM', ba: 'BA', ux: 'UX', qa: 'QA', dev: 'Dev' };
+export const ROLE_NAME: Record<Role, string> = { po: 'Product Owner', pm: 'Project / delivery manager', ba: 'Business Analyst', ux: 'UX designer', qa: 'QA', dev: 'Developer' };
+const ROLE_COLOR: Record<Role, string> = {
+  po: 'bg-amber-100 text-amber-800', pm: 'bg-lime-100 text-lime-800', ba: 'bg-teal-100 text-teal-800',
+  ux: 'bg-fuchsia-100 text-fuchsia-800', qa: 'bg-violet-100 text-violet-800', dev: 'bg-sky-100 text-sky-800',
+};
+
+export function RoleChip({ role, muted }: { role: Role; muted?: boolean }) {
+  return <span className={`chip ${muted ? 'bg-stone-100 text-stone-500' : ROLE_COLOR[role]}`} title={ROLE_NAME[role]}>{ROLE_LABEL[role]}</span>;
+}
+
+export const PHASE_STYLE: Record<string, { icon: typeof Sun; text: string; bg: string; border: string }> = {
+  sunrise: { icon: Sunrise, text: 'text-amber-600', bg: 'bg-amber-50', border: 'border-amber-300' },
+  noon: { icon: Sun, text: 'text-sky-600', bg: 'bg-sky-50', border: 'border-sky-300' },
+  sunset: { icon: Sunset, text: 'text-rose-600', bg: 'bg-rose-50', border: 'border-rose-300' },
+  midnight: { icon: Moon, text: 'text-indigo-600', bg: 'bg-indigo-50', border: 'border-indigo-300' },
+};
+export const STAGE_PHASE: Record<string, string> = {
+  discover: 'sunrise', shape: 'sunrise', specify: 'noon', plan: 'noon', build: 'noon', release: 'sunset', learn: 'sunset', done: 'midnight',
+};
+
+export function StageBadge({ stage }: { stage: string }) {
+  const s = PHASE_STYLE[STAGE_PHASE[stage] ?? 'noon'];
+  const Icon = s.icon;
+  return <span className={`chip ${s.bg} ${s.text}`}><Icon size={11} />{stage}</span>;
+}
+
+export function VerdictBadge({ verdict }: { verdict?: string | null }) {
+  if (!verdict) return null;
+  const good = verdict === 'PASS' || verdict === 'GO';
+  const bad = verdict === 'FAIL' || verdict === 'NO-GO';
+  return <span className={`chip ${good ? 'bg-emerald-100 text-emerald-800' : bad ? 'bg-rose-100 text-rose-800' : 'bg-stone-200 text-stone-700'}`}>{verdict}</span>;
+}
+
+export function Avatar({ name, size = 24, ring }: { name: string; size?: number; ring?: boolean }) {
+  const hue = [...name].reduce((h, c) => h + c.charCodeAt(0), 0) % 360;
+  const initials = (name.match(/\p{L}+/gu) ?? ['?']).map((p) => p[0]).slice(0, 2).join('').toUpperCase();
+  return (
+    <span title={name} className={`inline-flex shrink-0 items-center justify-center rounded-full font-semibold text-white ${ring ? 'ring-2 ring-white' : ''}`} style={{ width: size, height: size, fontSize: size * 0.4, background: `hsl(${hue} 55% 45%)` }}>
+      {initials}
+    </span>
+  );
+}
+
+export function Modal({ title, onClose, children, wide }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    window.addEventListener('keydown', k);
+    return () => window.removeEventListener('keydown', k);
+  }, [onClose]);
+  return (
+    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-stone-900/40 p-4 pt-[8vh]" onMouseDown={onClose}>
+      <div className={`card w-full ${wide ? 'max-w-3xl' : 'max-w-lg'} shadow-xl`} onMouseDown={(e) => e.stopPropagation()} role="dialog" aria-label={title}>
+        <div className="flex items-center justify-between border-b border-stone-200 px-4 py-3">
+          <h2 className="font-semibold">{title}</h2>
+          <button className="btn btn-ghost p-1" onClick={onClose} aria-label="Close"><X size={16} /></button>
+        </div>
+        <div className="p-4">{children}</div>
+      </div>
+    </div>
+  );
+}
+
+export function Tabs<T extends string>({ tabs, value, onChange }: { tabs: { id: T; label: ReactNode }[]; value: T; onChange: (t: T) => void }) {
+  return (
+    <div className="flex gap-1 border-b border-stone-200" role="tablist">
+      {tabs.map((t) => (
+        <button key={t.id} role="tab" aria-selected={value === t.id} onClick={() => onChange(t.id)}
+          className={`-mb-px border-b-2 px-3 py-2 text-sm font-medium ${value === t.id ? 'border-stone-900 text-stone-900' : 'border-transparent text-stone-500 hover:text-stone-800'}`}>
+          {t.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function Markdown({ children }: { children: string }) {
+  return <div className="prose-doc"><ReactMarkdown remarkPlugins={[remarkGfm]}>{children}</ReactMarkdown></div>;
+}
+
+export function ErrorText({ error }: { error: unknown }) {
+  if (!error) return null;
+  return <p className="rounded-md bg-rose-50 px-3 py-2 text-sm text-rose-700">{(error as Error).message}</p>;
+}
+
+export function Spinner({ size = 14 }: { size?: number }) {
+  return <Loader2 size={size} className="animate-spin text-stone-400" />;
+}
+
+export function Empty({ children }: { children: ReactNode }) {
+  return <div className="rounded-lg border border-dashed border-stone-300 p-6 text-center text-sm text-stone-500">{children}</div>;
+}
+
+export function PageHeader({ title, subtitle, actions }: { title: ReactNode; subtitle?: ReactNode; actions?: ReactNode }) {
+  return (
+    <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
+      <div>
+        <h1 className="text-xl font-semibold tracking-tight">{title}</h1>
+        {subtitle && <p className="mt-0.5 text-sm text-stone-500">{subtitle}</p>}
+      </div>
+      {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
+    </div>
+  );
+}
+
+export function timeAgo(iso: string) {
+  const s = (Date.now() - new Date(iso).getTime()) / 1000;
+  if (s < 60) return 'just now';
+  if (s < 3600) return `${Math.floor(s / 60)}m ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
+  return new Date(iso).toLocaleDateString();
+}

@@ -49,7 +49,7 @@ export async function buildApp(opts: { logger?: boolean } = {}) {
   realtime(app);
 
   if (fs.existsSync(config.publicDir)) {
-    await app.register(fastifyStatic, { root: config.publicDir, wildcard: false });
+    await app.register(fastifyStatic, { root: config.publicDir });
     app.setNotFoundHandler((req, reply) => {
       if (req.url.startsWith('/api') || req.url.startsWith('/mcp')) return reply.code(404).send({ error: 'Not found' });
       return reply.sendFile('index.html');

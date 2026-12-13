@@ -39,7 +39,7 @@ export async function exportFiles(projectId: string, opts: { workItems?: boolean
     } else if (it.type === 'role') {
       files[`roles/${it.name}.md`] = it.content;
     } else if (it.type === 'prompt') {
-      if (it.name === 'house-rules') files['AGENTS.md'] = it.content;
+      if (it.name === 'house-rules') files['AGENTS.md'] = it.content.replaceAll('`PROJECT.md`', '`docs/METHOD.md`');
       if (it.name === 'roles-matrix') files['roles/README.md'] = it.content;
       if (it.name === 'method') files['docs/METHOD.md'] = it.content;
     }
@@ -51,7 +51,7 @@ export async function exportFiles(projectId: string, opts: { workItems?: boolean
   for (const d of docs) files[d.number ? `work/${d.number}-${d.slug}/${d.path}` : d.path] = d.content;
   if (opts.serverUrl) {
     files['.mcp.json'] = JSON.stringify({
-      mcpServers: { behave: { command: 'npx', args: ['tsx', 'apps/mcp/src/index.ts'], env: { BEHAVE_URL: opts.serverUrl, BEHAVE_TOKEN: '${BEHAVE_TOKEN}' } } },
+      mcpServers: { behave: { type: 'http', url: `${opts.serverUrl}/mcp`, headers: { Authorization: 'Bearer ${BEHAVE_TOKEN}' } } },
     }, null, 2) + '\n';
   }
   return files;

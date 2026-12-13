@@ -1,0 +1,43 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --color-sunrise: #f59e0b;
+  --color-noon: #0ea5e9;
+  --color-sunset: #f43f5e;
+  --color-midnight: #6366f1;
+}
+
+html, body, #root { height: 100%; }
+body { @apply bg-stone-50 text-stone-900 antialiased; }
+@layer components {
+.btn { @apply inline-flex items-center gap-1.5 rounded-md border border-stone-300 bg-white px-2.5 py-1.5 text-sm font-medium text-stone-700 shadow-xs hover:bg-stone-100 disabled:opacity-50 disabled:pointer-events-none transition-colors; }
+.btn-primary { @apply border-stone-900 bg-stone-900 text-white hover:bg-stone-700; }
+.btn-danger { @apply border-rose-300 text-rose-700 hover:bg-rose-50; }
+.btn-ghost { @apply border-transparent bg-transparent shadow-none hover:bg-stone-200/60; }
+.input { @apply w-full rounded-md border border-stone-300 bg-white px-2.5 py-1.5 text-sm outline-none focus:border-stone-500 focus:ring-2 focus:ring-stone-200; }
+.label { @apply mb-1 block text-xs font-medium uppercase tracking-wide text-stone-500; }
+.card { @apply rounded-lg border border-stone-200 bg-white; }
+.chip { @apply inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium; }
+}
+.prose-doc { @apply text-sm leading-relaxed; }
+.prose-doc h1 { @apply mb-3 mt-1 text-xl font-semibold; }
+.prose-doc h2 { @apply mb-2 mt-5 text-base font-semibold; }
+.prose-doc h3 { @apply mb-1 mt-4 text-sm font-semibold; }
+.prose-doc p { @apply my-2; }
+.prose-doc ul { @apply my-2 list-disc pl-5; }
+.prose-doc ol { @apply my-2 list-decimal pl-5; }
+.prose-doc li { @apply my-0.5; }
+.prose-doc code { @apply rounded bg-stone-100 px-1 py-0.5 text-[0.85em]; }
+.prose-doc pre { @apply my-2 overflow-x-auto rounded-md bg-stone-900 p-3 text-xs text-stone-100; }
+.prose-doc pre code { @apply bg-transparent p-0; }
+.prose-doc blockquote { @apply my-2 border-l-4 border-stone-300 pl-3 text-stone-600; }
+.prose-doc table { @apply my-3 w-full border-collapse text-xs; }
+.prose-doc th, .prose-doc td { @apply border border-stone-200 px-2 py-1 text-left align-top; }
+.prose-doc th { @apply bg-stone-100; }
+.prose-doc a { @apply text-sky-700 underline; }
+.prose-doc hr { @apply my-4 border-stone-200; }
+.cm-editor { height: 100%; font-size: 13px; }
+.cm-editor.cm-focused { outline: none; }
+.cm-scroller { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.cm-ySelectionInfo { font-size: 10px; padding: 1px 4px; border-radius: 3px; opacity: 1 !important; font-family: var(--font-sans); }

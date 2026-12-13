@@ -1,0 +1,46 @@
+export type Role = 'po' | 'pm' | 'ba' | 'ux' | 'qa' | 'dev';
+export type Access = 'admin' | 'editor' | 'viewer';
+export type User = { id: string; email: string; name: string; is_admin: boolean };
+export type Project = { id: string; key: string; name: string; description: string; settings: Record<string, string>; me: { access: Access; roles: Role[] } };
+export type StepKind = 'doc' | 'skill' | 'review' | 'gate' | 'build';
+export type FlowStep = {
+  id: string; stage: string; title: string; kind: StepKind; owners: Role[]; skill?: string; agent?: string; artifact?: string;
+  modes?: string[]; reviews?: string[]; optional?: boolean; hint?: string;
+  gate?: { key: string; signers: Role[]; optionalSigners?: Role[]; evidence: string[]; review?: string; peer?: boolean };
+};
+export type Flow = { key: string; name: string; tier: string; when: string; steps: FlowStep[] };
+export type WorkItemRow = {
+  id: string; number: number; slug: string; title: string; summary: string; flow_key: string; tier: string; stage: string; status: string;
+  parent_id: string | null; parent_number: number | null; assignee_id: string | null; assignee_name: string | null; children: number; children_done: number;
+  gates: { step_id: string; gate_key: string; status: string }[] | null; active_step: string | null; running: number; position: number;
+  links: { kind: string; external_id: string; url: string; state: string }[] | null;
+};
+export type Signoff = { id: string; user_id: string; user_name: string; role: Role; decision: 'approve' | 'reject'; comment: string | null; override_reason: string | null; created_at: string };
+export type Gate = { id: string; step_id: string; gate_key: string; status: string; signoffs: Signoff[] };
+export type ArtifactRow = { id: string; path: string; kind: string; title: string; version: number; updated_at: string; work_item_id: string | null; size: number; my_read_version?: number | null; work_item_number?: number; work_item_slug?: string; work_item_title?: string; updated_by_name?: string };
+export type WorkItem = Omit<WorkItemRow, 'gates' | 'links' | 'children'> & {
+  project: { key: string; name: string };
+  assignee: { id: string; name: string } | null;
+  flow: Flow;
+  steps: { step_id: string; status: string; note: string | null; updated_by_name: string | null; updated_at: string }[];
+  gates: Gate[];
+  artifacts: ArtifactRow[];
+  children: { id: string; number: number; title: string; stage: string; status: string; flow_key: string }[];
+  parent: { id: string; number: number; title: string } | null;
+  links: { id: string; kind: string; external_id: string; url: string; title: string; state: string }[];
+  me: { access: Access; roles: Role[] };
+};
+export type Run = {
+  id: string; work_item_id: string | null; step_id: string | null; agent: string; skill: string | null; mode: string | null; provider_label: string; model: string;
+  status: 'queued' | 'running' | 'succeeded' | 'failed'; verdict: string | null; error: string | null; created_at: string; finished_at: string | null;
+  artifact_id: string | null; artifact_path?: string; output?: string; created_by_name?: string; work_item_number?: number; work_item_title?: string;
+  tokens_in: number | null; tokens_out: number | null;
+  context: { documents: { path: string; version: number | null; chars: number }[]; excluded: string[]; thread: number; warnings: string[]; target?: string; policy: { sees: string; never: string } };
+};
+export type Meta = {
+  roles: Role[]; agents: string[]; stages: string[];
+  phases: { key: string; label: string; blurb: string; stages: string[] }[];
+  gates: Record<string, { label: string; question: string }>;
+  contextPolicy: Record<string, { sees: string; never: string }>;
+};
+export type LibraryItem = { id: string; type: string; name: string; description: string; content: string; meta: Record<string, any>; builtin: boolean; overridden?: boolean; updated_at: string };
