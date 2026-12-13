@@ -1,0 +1,118 @@
+{
+  "key": "flow-risky-release",
+  "name": "Risky release",
+  "tier": "risky",
+  "when": "Data, auth, money, public API, one-way doors.",
+  "steps": [
+    {
+      "id": "rollout",
+      "stage": "release",
+      "title": "Plan the rollout (thresholds, rollback)",
+      "kind": "skill",
+      "owners": [
+        "dev"
+      ],
+      "skill": "plan-rollout",
+      "agent": "elephant",
+      "artifact": "rollout.md"
+    },
+    {
+      "id": "premortem",
+      "stage": "release",
+      "title": "Premortem the release",
+      "kind": "skill",
+      "owners": [
+        "dev",
+        "qa"
+      ],
+      "skill": "premortem",
+      "agent": "elephant",
+      "artifact": "premortem.md"
+    },
+    {
+      "id": "review-rollout",
+      "stage": "release",
+      "title": "Goldfish critique",
+      "kind": "review",
+      "owners": [
+        "qa"
+      ],
+      "skill": "goldfish-review",
+      "agent": "goldfish",
+      "modes": [
+        "critique"
+      ],
+      "reviews": [
+        "rollout.md",
+        "premortem.md"
+      ],
+      "artifact": "review/rollout.md"
+    },
+    {
+      "id": "g4",
+      "stage": "release",
+      "title": "G4 Release",
+      "kind": "gate",
+      "owners": [
+        "dev"
+      ],
+      "gate": {
+        "key": "G4",
+        "signers": [
+          "dev"
+        ],
+        "optionalSigners": [
+          "qa"
+        ],
+        "evidence": [
+          "rollout.md",
+          "review/rollout.md"
+        ],
+        "review": "review-rollout",
+        "peer": true
+      }
+    },
+    {
+      "id": "stages",
+      "stage": "release",
+      "title": "Dark launch -> 1% -> 10% -> 50% -> 100%",
+      "kind": "doc",
+      "owners": [
+        "dev",
+        "qa"
+      ],
+      "artifact": "release-log.md",
+      "hint": "Record each stage, its signals and QA sessions."
+    },
+    {
+      "id": "full-release",
+      "stage": "learn",
+      "title": "Full release, remove the flag",
+      "kind": "gate",
+      "owners": [
+        "dev"
+      ],
+      "gate": {
+        "key": "full-release",
+        "signers": [
+          "dev"
+        ],
+        "evidence": [
+          "release-log.md"
+        ]
+      }
+    },
+    {
+      "id": "outcome",
+      "stage": "learn",
+      "title": "Schedule measure-outcome",
+      "kind": "skill",
+      "owners": [
+        "po"
+      ],
+      "skill": "measure-outcome",
+      "agent": "elephant",
+      "artifact": "outcome.md"
+    }
+  ]
+}

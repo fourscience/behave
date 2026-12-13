@@ -1,0 +1,130 @@
+# Behave
+
+A collaborative workspace where **humans orchestrate, agents work, and humans review**. It turns the
+evidence-based method in [`docs/METHOD.md`](docs/METHOD.md) into a realtime web app: projects, work items that
+follow flows, artifacts everyone edits together, agents with enforced context rules, and gates that
+only the right role can sign, and only after reading the evidence.
+
+Every output is an artifact (a versioned markdown file) that can be exported straight into a repo
+for Claude Code, GitHub Copilot or any harness that reads Agent Skills.
+
+## Quick start
+
+**Docker** (app and Postgres):
+
+```bash
+docker compose up --build        # http://localhost:8787
+```
+
+**Local development** (Node 22, pnpm, and either Docker or a local Postgres install):
+
+```bash
+pnpm install
+pnpm db:up                       # Postgres on :5433 (docker compose, or a local cluster in .data/pg)
+cp .env.example .env
+pnpm seed:demo                   # optional: the "Behave" project with 4 people and 5 work items
+pnpm dev                         # web on http://localhost:5173, API on :8787
+```
+
+The first account to sign up becomes the instance admin. The demo seed creates
+`po@`, `ba@`, `dev@` and `qa@behave.local` with the password `behave-demo`.
+No AI key is needed: every project starts with an **offline mock** provider, so you can walk the whole
+lifecycle first and add Anthropic, OpenAI or an OpenAI-compatible endpoint (Azure, Ollama, OpenRouter)
+in **Settings** later.
+
+## How it works
+
+### Lifecycle: sunrise → noon → sunset → midnight
+| Phase | Stages | Question |
+|---|---|---|
+| Sunrise | discover, shape | Is it worth doing? |
+| Noon | specify, plan, build | What exactly, and in which slices? |
+| Sunset | release, learn | Did it ship safely, and did it work? |
+| Midnight | done | What did we learn about the system? (retro, drift) |
+
+The **board** shows the stages as columns. A card can't be dragged past a gate that isn't approved.
+
+### Flows
+Built-in flows come from the toolkit: `flow-lite`, `flow-feature`, `flow-bug`, `flow-migrate`,
+`flow-risky-release` and `flow-spike`. A flow is a list of steps. Each step is a skill run by an agent,
+a review, or a gate. New work picks its flow from a few risk questions, so process cost follows risk.
+A feature can be split into **slices**, and each slice becomes its own `flow-lite` child item.
+
+### Roles and gates
+Members have an access level (admin, editor, viewer) and roles: PO, PM, BA, UX, QA, Dev.
+The **Overview** shows a per-role lens: the steps waiting on you, and your role card.
+Gates G1–G5 are signed by the roles the flow names. The server refuses a signature when:
+- the signer doesn't hold the role,
+- the signer hasn't opened the evidence at its latest version,
+- the goldfish review hasn't run, or
+- (on peer gates) the signer is the author.
+
+An admin can override any of these, but must give a reason, and the reason is logged.
+
+### Agents and context policy
+| Agent | Sees | Never sees |
+|---|---|---|
+| elephant | everything on the work item, and the thread | n/a |
+| scout | glossary, ADRs, artifacts (research) | the thread |
+| builder | its ticket, the parent spec and examples | the thread, other slices, reviews |
+| goldfish | only the artifacts under review, glossary, ADRs, the PR diff | the author's thread, plans, handoffs, earlier reviews |
+| scribe | artifacts and the activity log | the thread |
+
+The server enforces this policy, and each run records what the agent actually saw.
+Runs stream live to everyone viewing the item.
+The goldfish warns when it would review on the same model that wrote the artifact.
+The Anthropic provider uses strong/mid/fast model tiers and has server-side refusal fallbacks enabled.
+
+### Collaboration
+Docs are co-edited live (Yjs over WebSocket, with remote cursors). Saving a version snapshots
+the doc, and the gate checks then look at that version. Boards, threads, presence and run output
+update through Postgres `LISTEN/NOTIFY`.
+
+## Connecting tools
+
+- **Claude Code / Copilot / Codex / Cursor**: under **Integrations → Download repo files** (or
+  **Open a sync PR on GitHub**) you get `AGENTS.md`, `CLAUDE.md`, skills in `.claude/skills` and
+  `.github/skills`, agents in `.claude/agents` and `.github/agents`, the glossary, ADRs and the work item
+  artifacts. Project customizations are included.
+- **MCP**: create a token on your profile, then:
+  ```bash
+  claude mcp add --transport http behave http://localhost:8787/mcp --header "Authorization: Bearer bhv_…"
+  ```
+  Tools: `list_projects`, `list_work_items`, `get_work_item`, `get_skill`, `write_artifact`,
+  `post_message`, `complete_step`. `complete_step` refuses gates and reviews, which stay with humans.
+- **GitHub**: create issues from items and slices, link PRs (the goldfish verifies the diff),
+  a webhook that links PRs mentioning `KEY-n`, and the sync PR.
+- **Jira Cloud / Bitbucket Cloud**: push items and slices, link issues and PRs, refresh their state.
+
+## Customizing
+Under **Library** you can edit any skill, agent, flow (JSON with a visual preview), role card or house
+rule for a project. Saving creates a project version on top of the built-in; **Reset** goes back to
+the built-in. The server validates edits: skill and agent frontmatter must be valid, and in flows,
+step ids must be unique and gate signers must be real roles. The built-ins are read from `toolkit/`
+when the server starts.
+
+## Layout
+```
+apps/server   Fastify API, WebSocket realtime, Yjs rooms, agent runner, MCP, integrations, migrations
+apps/web      React 19 + Vite + Tailwind SPA (board, docs, item lifecycle, reviews, library, settings)
+toolkit/      Source of built-in skills, agents, flows and roles
+docs/adr/     Decisions (start with 0001-stack.md)
+AGENTS.md, CLAUDE.md, .claude/, .github/, skills/, roles/   This repo's own way of working (exported by Behave)
+```
+
+```bash
+pnpm typecheck
+pnpm test        # API tests against TEST_DATABASE_URL (default: postgres://behave@localhost:5433/behave_test)
+pnpm build       # builds the SPA into apps/server/public; `pnpm start` serves both on :8787
+```
+
+## Known limits (POC)
+- Yjs docs live in the memory of a single instance. Run one instance for now; see BEH-1 in the demo and ADR 0001.
+- Jira and Bitbucket clients follow the public APIs but haven't been tested against live sites yet (BEH-3).
+- Email/password auth only: no SSO, and no email delivery (invites are links you copy).
+- The web bundle is a single 1.3 MB chunk (BEH-2).
+
+## Continuing this project in Behave
+Run `pnpm seed:demo`, sign in as `po@behave.local`, and pick up the work items in the **Behave**
+project. They are this repo's own backlog. For each item, use **Download repo files** or the MCP
+server to hand slices to a coding agent in this repository.

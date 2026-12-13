@@ -1,0 +1,30 @@
+# docker compose up --build   → app on http://localhost:8787, Postgres on localhost:5433
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: behave
+      POSTGRES_PASSWORD: behave
+      POSTGRES_DB: behave
+    ports: ["5433:5432"]
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U behave"]
+      interval: 2s
+      retries: 30
+
+  app:
+    build: .
+    depends_on:
+      db: { condition: service_healthy }
+    environment:
+      DATABASE_URL: postgres://behave:behave@db:5432/behave
+      APP_SECRET: ${APP_SECRET:-change-me-to-a-long-random-string}
+      PUBLIC_URL: ${PUBLIC_URL:-http://localhost:8787}
+      OPEN_SIGNUP: ${OPEN_SIGNUP:-true}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+    ports: ["8787:8787"]
+
+volumes:
+  pgdata:

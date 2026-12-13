@@ -1,0 +1,89 @@
+{
+  "key": "flow-lite",
+  "name": "Lite",
+  "tier": "lite",
+  "when": "Small, reversible, already clear. The default.",
+  "steps": [
+    {
+      "id": "ticket",
+      "stage": "build",
+      "title": "Ticket with an acceptance example",
+      "kind": "doc",
+      "owners": [
+        "dev",
+        "po",
+        "qa"
+      ],
+      "artifact": "ticket.md",
+      "skill": "example-map",
+      "agent": "elephant",
+      "hint": "At least one Given/When/Then example."
+    },
+    {
+      "id": "build",
+      "stage": "build",
+      "title": "Build (do-less + tdd-cycle)",
+      "kind": "build",
+      "owners": [
+        "dev"
+      ],
+      "skill": "tdd-cycle",
+      "agent": "builder",
+      "artifact": "build.md",
+      "hint": "Dispatch to a harness (Claude Code, Copilot, Codex) in a fresh context."
+    },
+    {
+      "id": "verify",
+      "stage": "build",
+      "title": "Goldfish verify",
+      "kind": "review",
+      "owners": [
+        "dev",
+        "qa"
+      ],
+      "skill": "goldfish-review",
+      "agent": "goldfish",
+      "modes": [
+        "verify"
+      ],
+      "reviews": [
+        "ticket.md"
+      ],
+      "artifact": "review/verify.md",
+      "hint": "Fresh context: sees the ticket/spec, the diff and tests only. Link the PR so the diff is included."
+    },
+    {
+      "id": "g3",
+      "stage": "build",
+      "title": "G3 Merge",
+      "kind": "gate",
+      "owners": [
+        "dev"
+      ],
+      "gate": {
+        "key": "G3",
+        "signers": [
+          "dev"
+        ],
+        "evidence": [
+          "review/verify.md"
+        ],
+        "review": "verify"
+      },
+      "hint": "A dev who read the diff and the goldfish report decides."
+    },
+    {
+      "id": "retro",
+      "stage": "done",
+      "title": "Retro in 3 lines",
+      "kind": "skill",
+      "owners": [
+        "dev"
+      ],
+      "skill": "retro",
+      "agent": "scribe",
+      "artifact": "retro.md",
+      "optional": true
+    }
+  ]
+}

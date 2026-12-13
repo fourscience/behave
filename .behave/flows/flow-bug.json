@@ -1,0 +1,132 @@
+{
+  "key": "flow-bug",
+  "name": "Bug",
+  "tier": "standard",
+  "when": "Something is broken.",
+  "steps": [
+    {
+      "id": "report",
+      "stage": "discover",
+      "title": "Bug report",
+      "kind": "doc",
+      "owners": [
+        "qa",
+        "po",
+        "dev"
+      ],
+      "artifact": "report.md",
+      "hint": "What happened, what was expected, where, how often."
+    },
+    {
+      "id": "debug",
+      "stage": "build",
+      "title": "Debug systematically (red loop first)",
+      "kind": "build",
+      "owners": [
+        "dev"
+      ],
+      "skill": "debug-systematically",
+      "agent": "builder",
+      "artifact": "debug-log.md"
+    },
+    {
+      "id": "fix",
+      "stage": "build",
+      "title": "Fix + regression test",
+      "kind": "build",
+      "owners": [
+        "dev"
+      ],
+      "skill": "tdd-cycle",
+      "agent": "builder",
+      "artifact": "build.md"
+    },
+    {
+      "id": "verify",
+      "stage": "build",
+      "title": "Goldfish verify",
+      "kind": "review",
+      "owners": [
+        "dev",
+        "qa"
+      ],
+      "skill": "goldfish-review",
+      "agent": "goldfish",
+      "modes": [
+        "verify"
+      ],
+      "reviews": [
+        "report.md",
+        "debug-log.md"
+      ],
+      "artifact": "review/verify.md",
+      "hint": "Fresh context: sees the ticket/spec, the diff and tests only. Link the PR so the diff is included."
+    },
+    {
+      "id": "g3",
+      "stage": "build",
+      "title": "G3 Merge",
+      "kind": "gate",
+      "owners": [
+        "dev"
+      ],
+      "gate": {
+        "key": "G3",
+        "signers": [
+          "dev"
+        ],
+        "evidence": [
+          "review/verify.md"
+        ],
+        "review": "verify"
+      },
+      "hint": "A dev who read the diff and the goldfish report decides."
+    },
+    {
+      "id": "postmortem",
+      "stage": "learn",
+      "title": "Blameless postmortem (if severe)",
+      "kind": "skill",
+      "owners": [
+        "dev",
+        "qa"
+      ],
+      "skill": "postmortem",
+      "agent": "elephant",
+      "artifact": "postmortem.md",
+      "optional": true
+    },
+    {
+      "id": "actions",
+      "stage": "learn",
+      "title": "Actions accepted",
+      "kind": "gate",
+      "owners": [
+        "dev"
+      ],
+      "optional": true,
+      "gate": {
+        "key": "actions",
+        "signers": [
+          "dev"
+        ],
+        "evidence": [
+          "postmortem.md"
+        ]
+      }
+    },
+    {
+      "id": "charter",
+      "stage": "done",
+      "title": "Add a test charter if this area keeps breaking",
+      "kind": "skill",
+      "owners": [
+        "qa"
+      ],
+      "skill": "test-charter",
+      "agent": "elephant",
+      "artifact": "test-plan.md",
+      "optional": true
+    }
+  ]
+}

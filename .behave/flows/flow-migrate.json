@@ -1,0 +1,159 @@
+{
+  "key": "flow-migrate",
+  "name": "Migrate / refactor",
+  "tier": "standard",
+  "when": "Refactor, framework swap, schema change.",
+  "steps": [
+    {
+      "id": "premortem",
+      "stage": "shape",
+      "title": "Premortem",
+      "kind": "skill",
+      "owners": [
+        "dev"
+      ],
+      "skill": "premortem",
+      "agent": "elephant",
+      "artifact": "premortem.md"
+    },
+    {
+      "id": "adr",
+      "stage": "shape",
+      "title": "ADR: why, strategy, rollback",
+      "kind": "skill",
+      "owners": [
+        "dev"
+      ],
+      "skill": "write-adr",
+      "agent": "elephant",
+      "artifact": "/docs/adr/{adr}.md"
+    },
+    {
+      "id": "approach",
+      "stage": "shape",
+      "title": "Approach approved",
+      "kind": "gate",
+      "owners": [
+        "dev"
+      ],
+      "gate": {
+        "key": "approach",
+        "signers": [
+          "dev"
+        ],
+        "evidence": [
+          "premortem.md"
+        ]
+      }
+    },
+    {
+      "id": "mikado",
+      "stage": "build",
+      "title": "Refactor safely (Mikado, always green)",
+      "kind": "build",
+      "owners": [
+        "dev"
+      ],
+      "skill": "refactor-safely",
+      "agent": "builder",
+      "artifact": "mikado.md"
+    },
+    {
+      "id": "rollout",
+      "stage": "release",
+      "title": "Rollout per step (expand / migrate / contract)",
+      "kind": "skill",
+      "owners": [
+        "dev"
+      ],
+      "skill": "plan-rollout",
+      "agent": "elephant",
+      "artifact": "rollout.md"
+    },
+    {
+      "id": "verify",
+      "stage": "release",
+      "title": "Goldfish verify",
+      "kind": "review",
+      "owners": [
+        "dev",
+        "qa"
+      ],
+      "skill": "goldfish-review",
+      "agent": "goldfish",
+      "modes": [
+        "verify"
+      ],
+      "reviews": [
+        "mikado.md",
+        "rollout.md"
+      ],
+      "artifact": "review/verify.md",
+      "hint": "Fresh context: sees the ticket/spec, the diff and tests only. Link the PR so the diff is included."
+    },
+    {
+      "id": "g3",
+      "stage": "release",
+      "title": "G3 Merge",
+      "kind": "gate",
+      "owners": [
+        "dev"
+      ],
+      "gate": {
+        "key": "G3",
+        "signers": [
+          "dev"
+        ],
+        "evidence": [
+          "review/verify.md"
+        ],
+        "review": "verify"
+      },
+      "hint": "A dev who read the diff and the goldfish report decides."
+    },
+    {
+      "id": "contract",
+      "stage": "learn",
+      "title": "Contract: delete the old path",
+      "kind": "gate",
+      "owners": [
+        "dev"
+      ],
+      "gate": {
+        "key": "contract",
+        "signers": [
+          "dev"
+        ],
+        "evidence": [
+          "rollout.md"
+        ],
+        "peer": true
+      }
+    },
+    {
+      "id": "handoff",
+      "stage": "done",
+      "title": "Handoff",
+      "kind": "skill",
+      "owners": [
+        "dev"
+      ],
+      "skill": "handoff",
+      "agent": "scribe",
+      "artifact": "handoff.md",
+      "optional": true
+    },
+    {
+      "id": "drift",
+      "stage": "done",
+      "title": "Check drift",
+      "kind": "skill",
+      "owners": [
+        "dev"
+      ],
+      "skill": "check-drift",
+      "agent": "scribe",
+      "artifact": "drift.md"
+    }
+  ]
+}

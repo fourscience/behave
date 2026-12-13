@@ -1,0 +1,419 @@
+{
+  "key": "flow-feature",
+  "name": "Feature",
+  "tier": "standard",
+  "when": "New capability, UX change, cross-module work.",
+  "steps": [
+    {
+      "id": "frame",
+      "stage": "discover",
+      "title": "Frame the problem",
+      "kind": "skill",
+      "owners": [
+        "po"
+      ],
+      "skill": "frame-problem",
+      "agent": "elephant",
+      "artifact": "brief.md"
+    },
+    {
+      "id": "research",
+      "stage": "discover",
+      "title": "Synthesize research",
+      "kind": "skill",
+      "owners": [
+        "ux"
+      ],
+      "skill": "synthesize-research",
+      "agent": "elephant",
+      "artifact": "research.md",
+      "optional": true
+    },
+    {
+      "id": "grill",
+      "stage": "discover",
+      "title": "Grill until no open branches",
+      "kind": "skill",
+      "owners": [
+        "po",
+        "dev",
+        "ux"
+      ],
+      "skill": "grill",
+      "agent": "elephant",
+      "artifact": "brief.md",
+      "hint": "Best run in the thread: one question at a time."
+    },
+    {
+      "id": "shape",
+      "stage": "shape",
+      "title": "Shape the pitch (appetite, no-gos)",
+      "kind": "skill",
+      "owners": [
+        "po",
+        "ux",
+        "dev"
+      ],
+      "skill": "shape-pitch",
+      "agent": "elephant",
+      "artifact": "brief.md"
+    },
+    {
+      "id": "premortem",
+      "stage": "shape",
+      "title": "Premortem",
+      "kind": "skill",
+      "owners": [
+        "po",
+        "dev",
+        "pm"
+      ],
+      "skill": "premortem",
+      "agent": "elephant",
+      "artifact": "premortem.md"
+    },
+    {
+      "id": "spike",
+      "stage": "shape",
+      "title": "Spike an unknown",
+      "kind": "skill",
+      "owners": [
+        "dev"
+      ],
+      "skill": "spike",
+      "agent": "builder",
+      "artifact": "spike.md",
+      "optional": true
+    },
+    {
+      "id": "review-brief",
+      "stage": "shape",
+      "title": "Goldfish explain + critique the brief",
+      "kind": "review",
+      "owners": [
+        "qa",
+        "po"
+      ],
+      "skill": "goldfish-review",
+      "agent": "goldfish",
+      "modes": [
+        "explain",
+        "critique"
+      ],
+      "reviews": [
+        "brief.md",
+        "premortem.md"
+      ],
+      "artifact": "review/brief.md"
+    },
+    {
+      "id": "g1",
+      "stage": "shape",
+      "title": "G1 Bet",
+      "kind": "gate",
+      "owners": [
+        "po"
+      ],
+      "gate": {
+        "key": "G1",
+        "signers": [
+          "po"
+        ],
+        "optionalSigners": [
+          "pm",
+          "ux",
+          "dev"
+        ],
+        "evidence": [
+          "brief.md",
+          "review/brief.md"
+        ],
+        "review": "review-brief"
+      }
+    },
+    {
+      "id": "model-domain",
+      "stage": "specify",
+      "title": "Model the domain (glossary)",
+      "kind": "skill",
+      "owners": [
+        "ba"
+      ],
+      "skill": "model-domain",
+      "agent": "elephant",
+      "artifact": "/GLOSSARY.md",
+      "optional": true
+    },
+    {
+      "id": "examples",
+      "stage": "specify",
+      "title": "Example map",
+      "kind": "skill",
+      "owners": [
+        "ba",
+        "qa"
+      ],
+      "skill": "example-map",
+      "agent": "elephant",
+      "artifact": "examples.md"
+    },
+    {
+      "id": "ux-states",
+      "stage": "specify",
+      "title": "UX states",
+      "kind": "skill",
+      "owners": [
+        "ux"
+      ],
+      "skill": "ux-states",
+      "agent": "elephant",
+      "artifact": "ux.md",
+      "optional": true
+    },
+    {
+      "id": "adr",
+      "stage": "specify",
+      "title": "Record decisions (ADR)",
+      "kind": "skill",
+      "owners": [
+        "dev"
+      ],
+      "skill": "write-adr",
+      "agent": "elephant",
+      "artifact": "/docs/adr/{adr}.md",
+      "optional": true
+    },
+    {
+      "id": "spec",
+      "stage": "specify",
+      "title": "One-page spec",
+      "kind": "skill",
+      "owners": [
+        "dev"
+      ],
+      "skill": "write-spec",
+      "agent": "elephant",
+      "artifact": "spec.md"
+    },
+    {
+      "id": "review-spec",
+      "stage": "specify",
+      "title": "Goldfish explain + critique + ready",
+      "kind": "review",
+      "owners": [
+        "qa"
+      ],
+      "skill": "goldfish-review",
+      "agent": "goldfish",
+      "modes": [
+        "explain",
+        "critique",
+        "ready"
+      ],
+      "reviews": [
+        "spec.md",
+        "examples.md",
+        "ux.md"
+      ],
+      "artifact": "review/spec.md"
+    },
+    {
+      "id": "g2",
+      "stage": "specify",
+      "title": "G2 Ready",
+      "kind": "gate",
+      "owners": [
+        "po",
+        "dev",
+        "qa"
+      ],
+      "gate": {
+        "key": "G2",
+        "signers": [
+          "po",
+          "dev",
+          "qa"
+        ],
+        "optionalSigners": [
+          "ba",
+          "ux"
+        ],
+        "evidence": [
+          "spec.md",
+          "examples.md",
+          "review/spec.md"
+        ],
+        "review": "review-spec"
+      },
+      "hint": "Nobody signs what they did not read."
+    },
+    {
+      "id": "slices",
+      "stage": "plan",
+      "title": "Slice the work",
+      "kind": "skill",
+      "owners": [
+        "dev"
+      ],
+      "skill": "slice-work",
+      "agent": "elephant",
+      "artifact": "slices.md",
+      "hint": "Then \"Create slice items\" to get one lite work item per slice."
+    },
+    {
+      "id": "forecast",
+      "stage": "plan",
+      "title": "Forecast ranges",
+      "kind": "skill",
+      "owners": [
+        "pm"
+      ],
+      "skill": "forecast",
+      "agent": "elephant",
+      "artifact": "forecast.md",
+      "optional": true
+    },
+    {
+      "id": "test-plan",
+      "stage": "plan",
+      "title": "Test charter",
+      "kind": "skill",
+      "owners": [
+        "qa"
+      ],
+      "skill": "test-charter",
+      "agent": "elephant",
+      "artifact": "test-plan.md"
+    },
+    {
+      "id": "build",
+      "stage": "build",
+      "title": "Build slices (fresh builder each)",
+      "kind": "build",
+      "owners": [
+        "dev"
+      ],
+      "skill": "tdd-cycle",
+      "agent": "builder",
+      "hint": "Each slice is its own lite work item: builder -> goldfish verify -> G3."
+    },
+    {
+      "id": "rollout",
+      "stage": "release",
+      "title": "Plan the rollout",
+      "kind": "skill",
+      "owners": [
+        "dev"
+      ],
+      "skill": "plan-rollout",
+      "agent": "elephant",
+      "artifact": "rollout.md"
+    },
+    {
+      "id": "review-rollout",
+      "stage": "release",
+      "title": "Goldfish critique the rollout",
+      "kind": "review",
+      "owners": [
+        "qa"
+      ],
+      "skill": "goldfish-review",
+      "agent": "goldfish",
+      "modes": [
+        "critique"
+      ],
+      "reviews": [
+        "rollout.md"
+      ],
+      "artifact": "review/rollout.md",
+      "optional": true
+    },
+    {
+      "id": "g4",
+      "stage": "release",
+      "title": "G4 Release",
+      "kind": "gate",
+      "owners": [
+        "dev"
+      ],
+      "gate": {
+        "key": "G4",
+        "signers": [
+          "dev"
+        ],
+        "optionalSigners": [
+          "qa"
+        ],
+        "evidence": [
+          "rollout.md"
+        ],
+        "peer": true
+      },
+      "hint": "An informed peer approver - not the author of the rollout plan."
+    },
+    {
+      "id": "outcome",
+      "stage": "learn",
+      "title": "Measure the outcome",
+      "kind": "skill",
+      "owners": [
+        "po"
+      ],
+      "skill": "measure-outcome",
+      "agent": "elephant",
+      "artifact": "outcome.md"
+    },
+    {
+      "id": "g5",
+      "stage": "learn",
+      "title": "G5 Outcome",
+      "kind": "gate",
+      "owners": [
+        "po"
+      ],
+      "gate": {
+        "key": "G5",
+        "signers": [
+          "po"
+        ],
+        "optionalSigners": [
+          "pm",
+          "ux"
+        ],
+        "evidence": [
+          "outcome.md"
+        ]
+      }
+    },
+    {
+      "id": "retro",
+      "stage": "done",
+      "title": "Retro (max 3 experiments)",
+      "kind": "skill",
+      "owners": [
+        "po",
+        "pm",
+        "ba",
+        "ux",
+        "qa",
+        "dev"
+      ],
+      "skill": "retro",
+      "agent": "scribe",
+      "artifact": "retro.md"
+    },
+    {
+      "id": "drift",
+      "stage": "done",
+      "title": "Check drift",
+      "kind": "skill",
+      "owners": [
+        "dev"
+      ],
+      "skill": "check-drift",
+      "agent": "scribe",
+      "artifact": "drift.md",
+      "optional": true
+    }
+  ]
+}

@@ -1,0 +1,42 @@
+{
+  "key": "flow-spike",
+  "name": "Spike",
+  "tier": "lite",
+  "when": "An unknown blocks the work.",
+  "steps": [
+    {
+      "id": "spike",
+      "stage": "discover",
+      "title": "Timeboxed spike",
+      "kind": "skill",
+      "owners": [
+        "dev"
+      ],
+      "skill": "spike",
+      "agent": "builder",
+      "artifact": "spike.md"
+    },
+    {
+      "id": "decide",
+      "stage": "shape",
+      "title": "Build / drop / reshape",
+      "kind": "gate",
+      "owners": [
+        "po",
+        "dev"
+      ],
+      "gate": {
+        "key": "decide",
+        "signers": [
+          "po"
+        ],
+        "optionalSigners": [
+          "dev"
+        ],
+        "evidence": [
+          "spike.md"
+        ]
+      }
+    }
+  ]
+}
