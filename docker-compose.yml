@@ -6,7 +6,7 @@ services:
       POSTGRES_USER: behave
       POSTGRES_PASSWORD: behave
       POSTGRES_DB: behave
-    ports: ["5433:5432"]
+    ports: ["5434:5432"]
     volumes: [pgdata:/var/lib/postgresql/data]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U behave"]
