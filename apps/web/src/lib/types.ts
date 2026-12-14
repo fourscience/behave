@@ -46,9 +46,10 @@ export type WorkItem = Omit<WorkItemRow, 'gates' | 'links' | 'children'> & {
 };
 export type Run = {
   id: string; work_item_id: string | null; step_id: string | null; agent: string; skill: string | null; mode: string | null; provider_label: string; model: string;
-  status: 'queued' | 'running' | 'succeeded' | 'failed'; verdict: string | null; error: string | null; created_at: string; finished_at: string | null;
+  status: 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled'; verdict: string | null; error: string | null; created_at: string; finished_at: string | null;
   artifact_id: string | null; artifact_path?: string; output?: string; created_by_name?: string; work_item_number?: number; work_item_title?: string;
   tokens_in: number | null; tokens_out: number | null;
+  harness?: string | null; result?: { branch?: string; commit?: string; files?: string[]; pr?: { number: string; url: string } | null } | null;
   context: { documents: { path: string; version: number | null; chars: number }[]; excluded: string[]; thread: number; feedback?: { id: string; path: string; author: string }[]; warnings: string[]; target?: string; policy: { sees: string; never: string } };
 };
 export type Meta = {
@@ -57,5 +58,11 @@ export type Meta = {
   phases: { key: string; label: string; blurb: string; stages: string[] }[];
   gates: Record<string, { label: string; question: string }>;
   contextPolicy: Record<string, { sees: string; never: string }>;
+  harnesses: Record<string, { label: string; needs: string }>;
 };
 export type LibraryItem = { id: string; type: string; name: string; description: string; content: string; meta: Record<string, any>; builtin: boolean; overridden?: boolean; updated_at: string };
+export type RunnerRow = {
+  id: string; project_id: string | null; name: string; kind: 'local' | 'self_hosted' | 'github_actions' | 'webhook'; kind_label: string;
+  config: Record<string, string>; harnesses: string[]; info: Record<string, string>; last_seen_at: string | null; online: boolean | null;
+};
+export type RunnersData = { runners: RunnerRow[]; harnesses: { key: string; label: string; needs: string }[]; kinds: Record<string, string>; local_enabled: boolean; server_url: string };

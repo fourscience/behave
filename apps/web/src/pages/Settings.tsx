@@ -5,6 +5,7 @@ import { api } from '../lib/api.ts';
 import { queryClient } from '../lib/query.ts';
 import { useProject, useProjectKey } from '../lib/hooks.ts';
 import { ErrorText, Modal, PageHeader } from '../components/ui.tsx';
+import { RunnersSection } from '../components/Runners.tsx';
 
 type Provider = { id: string; name: string; kind: string; base_url: string | null; models: Record<string, string>; has_key: boolean; env_key: boolean; defaults: Record<string, string> };
 
@@ -63,6 +64,7 @@ export function SettingsPage() {
         {def && gold && def.id === gold.id && def.kind !== 'mock' && <p className="text-xs text-amber-700">Reviews run on the same provider as authoring. Independent versions still fail together (N-version programming): prefer a different model family for the goldfish.</p>}
         <ErrorText error={patch.error} />
       </section>
+      <RunnersSection isAdmin={isAdmin} />
       {editing && <ProviderForm p={editing === 'new' ? undefined : editing} onClose={() => setEditing(null)} />}
     </div>
   );
@@ -88,11 +90,11 @@ function ProviderForm({ p, onClose }: { p?: Provider; onClose: () => void }) {
           <div><label className="label">Name</label><input className="input" required value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></div>
           <div><label className="label">Kind</label>
             <select className="input" value={f.kind} onChange={(e) => setF({ ...f, kind: e.target.value })}>
-              <option value="anthropic">Anthropic (Claude)</option><option value="openai">OpenAI</option><option value="openai_compatible">OpenAI-compatible (Azure, Ollama, OpenRouter…)</option><option value="mock">Offline mock</option>
+              <option value="anthropic">Anthropic (Claude)</option><option value="openai">OpenAI</option><option value="openai_compatible">OpenAI-compatible (OpenRouter, Azure, Ollama…)</option><option value="mock">Offline mock</option>
             </select>
           </div>
         </div>
-        {f.kind !== 'mock' && <div><label className="label">Base URL {f.kind === 'openai_compatible' ? '' : '(optional)'}</label><input className="input" placeholder={f.kind === 'openai_compatible' ? 'http://localhost:11434/v1' : ''} value={f.base_url} onChange={(e) => setF({ ...f, base_url: e.target.value })} /></div>}
+        {f.kind !== 'mock' && <div><label className="label">Base URL {f.kind === 'openai_compatible' ? '' : '(optional)'}</label><input className="input" placeholder={f.kind === 'openai_compatible' ? 'https://openrouter.ai/api/v1 (or http://localhost:11434/v1)' : ''} value={f.base_url} onChange={(e) => setF({ ...f, base_url: e.target.value })} /></div>}
         {f.kind !== 'mock' && <div><label className="label">API key {p?.has_key && '(leave empty to keep)'}</label><input className="input" type="password" value={f.api_key} onChange={(e) => setF({ ...f, api_key: e.target.value })} /></div>}
         <div className="grid grid-cols-3 gap-2">
           {(['strong', 'mid', 'fast'] as const).map((t) => (

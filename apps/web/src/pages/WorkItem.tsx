@@ -21,6 +21,7 @@ import { childLevel, LEVEL_ORDER, LEVEL_STYLE, PLAN_DOC } from '../lib/hierarchy
 import { NewWorkItem } from '../components/NewWorkItem.tsx';
 import { CopyBlock } from './Profile.tsx';
 import { ActivityList } from './ActivityPage.tsx';
+import { BuildBox, HarnessRunBody } from '../components/Runners.tsx';
 
 type Tab = 'step' | 'docs' | 'thread' | 'runs' | 'links' | 'activity';
 
@@ -229,9 +230,10 @@ function StepPanel({ w, step, status, canEdit, openDoc }: { w: WorkItem; step: F
                 : canEdit && !artifactPath.includes('{') && <CreateDocButton w={w} path={step.artifact!} onCreated={openDoc} />}
             </div>
           )}
-          {step.kind === 'build' && <HarnessHandoff w={w} step={step} />}
+          {step.kind === 'build' && step.agent === 'builder' && canEdit && <BuildBox w={w} step={step} />}
+          {step.kind === 'build' && <HarnessHandoff w={w} step={step} collapsed={step.agent === 'builder'} />}
           {step.artifact && step.artifact === PLAN_DOC[w.level] && <SlicesBox w={w} canEdit={canEdit} />}
-          {step.agent && canEdit && <RunBox w={w} step={step} policy={policy} />}
+          {step.agent && canEdit && step.kind !== 'build' && <RunBox w={w} step={step} policy={policy} />}
           <StepRuns w={w} step={step} />
           {canEdit && (
             <div className="flex flex-wrap gap-2 border-t border-stone-200 pt-4">
@@ -306,14 +308,16 @@ export function RunCard({ run, open: initiallyOpen }: { run: Run; open?: boolean
   return (
     <div className="card overflow-hidden">
       <button className="flex w-full flex-wrap items-center gap-2 px-3 py-2 text-left text-sm hover:bg-stone-50" onClick={() => setOpen(!open)}>
-        {run.status === 'running' ? <Spinner /> : run.status === 'failed' ? <AlertTriangle size={14} className="text-rose-600" /> : <CheckCircle2 size={14} className="text-emerald-600" />}
+        {run.status === 'running' || run.status === 'queued' ? <Spinner /> : run.status === 'failed' || run.status === 'cancelled' ? <AlertTriangle size={14} className="text-rose-600" /> : <CheckCircle2 size={14} className="text-emerald-600" />}
+        {(run.status === 'queued' || run.status === 'cancelled') && <span className="chip bg-stone-100 text-stone-600">{run.status}</span>}
         <b>{run.agent}</b>{run.skill && <span className="font-mono text-stone-600">{run.skill}</span>}{run.mode && <span className="text-stone-500">({run.mode})</span>}
         <VerdictBadge verdict={run.verdict} />
         <span className="text-xs text-stone-500">{run.provider_label} · {run.model}</span>
         <span className="ml-auto text-xs text-stone-400">{run.created_by_name} · {timeAgo(run.created_at)}</span>
       </button>
       {run.context?.warnings?.length > 0 && <div className="border-t border-amber-200 bg-amber-50 px-3 py-1.5 text-xs text-amber-800">{run.context.warnings.map((x, i) => <div key={i}>⚠ {x}</div>)}</div>}
-      {open && (
+      {open && run.harness && <div className="border-t border-stone-200"><HarnessRunBody run={run} /></div>}
+      {open && !run.harness && (
         <div className="grid border-t border-stone-200 md:grid-cols-[1fr_220px]">
           <div className="max-h-[480px] overflow-auto p-4">
             {run.error && <ErrorText error={new Error(run.error)} />}
@@ -337,9 +341,10 @@ export function RunCard({ run, open: initiallyOpen }: { run: Run; open?: boolean
   );
 }
 
-function HarnessHandoff({ w, step }: { w: WorkItem; step: FlowStep }) {
+function HarnessHandoff({ w, step, collapsed }: { w: WorkItem; step: FlowStep; collapsed?: boolean }) {
   const key = useProjectKey();
   const [h, setH] = useState<'claude' | 'copilot' | 'any'>('claude');
+  const [open, setOpen] = useState(!collapsed);
   const ref = `${key}-${w.number}`;
   const prompt = `Work on ${ref} in Helion (MCP server "helion").
 1. Call get_work_item ${ref} and get_skill ${key} ${step.skill ?? 'tdd-cycle'}. Read the ticket, examples and glossary${w.iteration > 1 ? `, and iterations.md: this is iteration ${w.iteration}, fix what it says first` : ''}.
@@ -348,9 +353,10 @@ function HarnessHandoff({ w, step }: { w: WorkItem; step: FlowStep }) {
 4. write_artifact ${ref} ${step.artifact ?? 'build.md'}: what changed, which examples are covered, what you skipped, open risks.
 5. complete_step ${ref} ${step.id}. Do not review your own work: the goldfish and a human do that in Helion.`;
   const push = useMutation({ mutationFn: () => api(`/api/work-items/${w.id}/push`, { body: { kind: 'github' } }), onSuccess: () => queryClient.invalidateQueries({ queryKey: ['item', w.id] }) });
+  if (!open) return <button className="text-left text-sm text-stone-500 underline" onClick={() => setOpen(true)}>Or hand this slice to a harness yourself (Claude Code, Copilot, any MCP client)…</button>;
   return (
     <div className="card space-y-3 p-4">
-      <div className="flex items-center gap-2 font-medium"><Hammer size={16} />Build in a harness, in a fresh context</div>
+      <div className="flex items-center gap-2 font-medium"><Hammer size={16} />Build in a harness yourself, in a fresh context</div>
       <p className="text-sm text-stone-600">Code is written where the code lives. Hand this slice to Claude Code, Copilot or any MCP-capable agent: it pulls the ticket from Helion and writes its notes back. One slice per fresh context.</p>
       <div className="flex gap-1">
         {(['claude', 'copilot', 'any'] as const).map((x) => <button key={x} className={`btn ${h === x ? 'btn-primary' : ''}`} onClick={() => setH(x)}>{x === 'claude' ? 'Claude Code' : x === 'copilot' ? 'GitHub Copilot' : 'Other harness'}</button>)}
