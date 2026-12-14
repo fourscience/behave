@@ -18,7 +18,7 @@ export function ProfilePage() {
   return (
     <div className="flex h-full flex-col">
       <TopBar />
-      <main className="mx-auto w-full max-w-3xl p-6">
+      <main className="mx-auto w-full max-w-3xl p-4 sm:p-6">
         <PageHeader title={me.data?.user?.name} subtitle={me.data?.user?.email + (me.data?.user?.is_admin ? ' · instance admin' : '')} />
         <section className="card p-5">
           <h2 className="mb-1 flex items-center gap-2 font-semibold"><KeyRound size={16} />API tokens for harnesses</h2>

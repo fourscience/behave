@@ -1,10 +1,10 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { NavLink, Route, Routes, useLocation, Navigate } from 'react-router';
 import { LayoutDashboard, KanbanSquare, FileText, ShieldCheck, Bot, Library, Plug, Users, Activity, Settings, ListTree } from 'lucide-react';
 import { useProject, usePresence } from '../lib/hooks.ts';
 import { rt } from '../lib/realtime.ts';
 import { TopBar } from '../components/TopBar.tsx';
-import { Avatar, ErrorText, RolesProvider, roleDef, Spinner } from '../components/ui.tsx';
+import { Avatar, Drawer, ErrorText, RolesProvider, roleDef, Spinner } from '../components/ui.tsx';
 import { OverviewPage } from './Overview.tsx';
 import { BoardPage } from './Board.tsx';
 import { WorkItemPage } from './WorkItem.tsx';
@@ -37,6 +37,8 @@ export function ProjectLayout() {
   const loc = useLocation();
   const p = project.data;
   const presence = usePresence(p?.id);
+  const [menu, setMenu] = useState(false);
+  useEffect(() => setMenu(false), [loc.pathname]);
   useEffect(() => {
     if (!p) return;
     rt.subscribe(p.id);
@@ -53,25 +55,18 @@ export function ProjectLayout() {
   return (
     <RolesProvider value={p.roles ?? []}>
     <div className="flex h-full flex-col">
-      <TopBar>
+      <TopBar onMenu={() => setMenu(true)}>
         <span className="rounded bg-stone-900 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-white">{p.key}</span>
         <span className="truncate font-medium">{p.name}</span>
-        <div className="ml-auto flex -space-x-1.5" aria-label="People here now">
+        <div className="ml-auto hidden -space-x-1.5 sm:flex" aria-label="People here now">
           {people.map((u) => <Avatar key={u.userId} name={u.name} size={24} ring />)}
         </div>
       </TopBar>
       <div className="flex min-h-0 flex-1">
-        <nav className="hidden w-52 shrink-0 flex-col gap-0.5 border-r border-stone-200 bg-white p-2 md:flex">
-          {NAV.map((n) => (
-            <NavLink key={n.to} to={`/p/${p.key}/${n.to}`} end={n.end}
-              className={({ isActive }) => `flex items-center gap-2 rounded-md px-2.5 py-1.5 text-sm ${isActive ? 'bg-stone-900 text-white' : 'text-stone-600 hover:bg-stone-100'}`}>
-              <n.icon size={15} />{n.label}
-            </NavLink>
-          ))}
-          <div className="mt-auto rounded-md bg-stone-50 p-2 text-[11px] leading-snug text-stone-500">
-            You: <b>{p.me.access}</b>{p.me.roles.length ? ` · ${p.me.roles.map((r) => roleDef(p.roles, r).label).join(', ')}` : ''}
-          </div>
-        </nav>
+        <nav className="hidden w-52 shrink-0 flex-col gap-0.5 border-r border-stone-200 bg-white p-2 md:flex"><ProjectNav /></nav>
+        <Drawer open={menu} onClose={() => setMenu(false)} title={`${p.key} · ${p.name}`}>
+          <nav className="flex min-h-full flex-col gap-0.5 p-2"><ProjectNav /></nav>
+        </Drawer>
         <main className="min-w-0 flex-1 overflow-auto">
           <Routes>
             <Route index element={<OverviewPage />} />
@@ -94,5 +89,22 @@ export function ProjectLayout() {
       </div>
     </div>
     </RolesProvider>
+  );
+}
+
+function ProjectNav() {
+  const p = useProject().data!;
+  return (
+    <>
+      {NAV.map((n) => (
+        <NavLink key={n.to} to={`/p/${p.key}/${n.to}`} end={n.end}
+          className={({ isActive }) => `flex items-center gap-2 rounded-md px-2.5 py-2 text-sm md:py-1.5 ${isActive ? 'bg-stone-900 text-white' : 'text-stone-600 hover:bg-stone-100'}`}>
+          <n.icon size={15} />{n.label}
+        </NavLink>
+      ))}
+      <div className="mt-auto rounded-md bg-stone-50 p-2 text-[11px] leading-snug text-stone-500">
+        You: <b>{p.me.access}</b>{p.me.roles.length ? ` · ${p.me.roles.map((r) => roleDef(p.roles, r).label).join(', ')}` : ''}
+      </div>
+    </>
   );
 }

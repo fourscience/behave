@@ -27,7 +27,7 @@ export function ActivityList({ workItemId }: { workItemId?: string }) {
 
 export function ActivityPage() {
   return (
-    <div className="mx-auto max-w-4xl p-6">
+    <div className="mx-auto max-w-4xl p-4 sm:p-6">
       <PageHeader title="Activity log" subtitle="Every action by people and agents, including gate decisions and overrides. This is the audit trail." />
       <ActivityList />
     </div>

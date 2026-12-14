@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { Plus, ShieldCheck, ArrowRight } from 'lucide-react';
+import { Plus, ShieldCheck, ArrowRight, MessagesSquare } from 'lucide-react';
 import { api } from '../lib/api.ts';
 import { queryClient } from '../lib/query.ts';
 import { useMeta } from '../lib/hooks.ts';
@@ -16,9 +16,9 @@ export function HomePage() {
   return (
     <div className="flex h-full flex-col">
       <TopBar />
-      <main className="mx-auto w-full max-w-6xl flex-1 p-6">
+      <main className="mx-auto w-full max-w-6xl flex-1 overflow-y-auto p-4 sm:p-6">
         <PageHeader title="Your work" subtitle="Sunrise to midnight: every idea is shaped, planned, built and verified (and iterated), released and learned from, with humans at the gates."
-          actions={<button className="btn btn-primary" onClick={() => setCreating(true)}><Plus size={15} />New project</button>} />
+          actions={<><Link className="btn" to="/workspace"><MessagesSquare size={15} />Open workspace</Link><button className="btn btn-primary" onClick={() => setCreating(true)}><Plus size={15} />New project</button></>} />
         <div className="grid gap-6 lg:grid-cols-3">
           <section className="lg:col-span-2">
             <h2 className="label">Projects</h2>
@@ -91,9 +91,9 @@ function CreateProject({ onClose }: { onClose: () => void }) {
   return (
     <Modal title="New project" onClose={onClose}>
       <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); create.mutate(); }}>
-        <div className="grid grid-cols-3 gap-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <div><label className="label">Key</label><input className="input font-mono uppercase" placeholder="HEL" required value={f.key} onChange={(e) => setF({ ...f, key: e.target.value.toUpperCase() })} /></div>
-          <div className="col-span-2"><label className="label">Name</label><input className="input" required value={f.name} onChange={(e) => setF({ ...f, name: e.target.value, key: f.key || e.target.value.replace(/[^A-Za-z]/g, '').slice(0, 3).toUpperCase() })} /></div>
+          <div className="sm:col-span-2"><label className="label">Name</label><input className="input" required value={f.name} onChange={(e) => setF({ ...f, name: e.target.value, key: f.key || e.target.value.replace(/[^A-Za-z]/g, '').slice(0, 3).toUpperCase() })} /></div>
         </div>
         <div><label className="label">Description</label><textarea className="input" rows={2} value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} /></div>
         <div>

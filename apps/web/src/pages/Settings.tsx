@@ -23,7 +23,7 @@ export function SettingsPage() {
   const def = providers.data?.find((p) => p.id === s.default_provider_id);
   const gold = providers.data?.find((p) => p.id === s.goldfish_provider_id);
   return (
-    <div className="mx-auto max-w-4xl space-y-6 p-6">
+    <div className="mx-auto max-w-4xl space-y-6 p-4 sm:p-6">
       <PageHeader title="Settings" />
       <section className="card space-y-3 p-5">
         <h2 className="font-semibold">Project</h2>

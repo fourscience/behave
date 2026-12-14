@@ -80,6 +80,17 @@ Sparks are a checklist inside their day or slice: they don't hold the day back, 
 - Each item shows its ancestry and can be moved under another parent.
 - Agents get the chain as context ("why this exists"), and MCP's `get_work_item` shows ancestors and children.
 
+### Workspace: one chat for all your work
+**Workspace** (top bar, or `/workspace`) is the shortcut for working with the AI, laid out like a chat app:
+- **Sidebar:** every open work item you are involved in, across projects: ones you created, are assigned to,
+  wrote in, or where a gate waits for one of your roles ("Needs you" first). Search, or switch to "All" to include finished work.
+- **Chat:** the item's thread with the elephant (pick a skill such as `grill`), live, with "Save to artifact".
+- **Details:** the active step, all steps by phase, docs (open one in place of the chat), references, pull requests,
+  parent and child items (each with its own thread) and recent agent runs.
+
+It works on a phone: the list is the first screen, the chat opens full-screen, and details slide in from the side.
+The rest of the app adapts too: project navigation and a work item's lifecycle open as drawers on small screens.
+
 ### Flows
 Built-in flows come from the toolkit: `flow-lite`, `flow-feature`, `flow-bug`, `flow-migrate`,
 `flow-risky-release` and `flow-spike`. A flow is a list of steps. Each step is a skill run by an agent,

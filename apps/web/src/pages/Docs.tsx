@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { FileText, Folder, Plus, Download } from 'lucide-react';
+import { ArrowLeft, FileText, Folder, Plus, Download } from 'lucide-react';
 import { api } from '../lib/api.ts';
 import { queryClient } from '../lib/query.ts';
 import { useProject, useProjectKey } from '../lib/hooks.ts';
@@ -31,8 +31,8 @@ export function DocsPage() {
   const selected = list.data?.find((a) => a.id === params.get('id'));
   const canEdit = project.data?.me.access !== 'viewer';
   return (
-    <div className="flex h-full">
-      <div className="flex w-72 shrink-0 flex-col border-r border-stone-200 bg-white">
+    <div className="flex h-full flex-col md:flex-row">
+      <div className={`${selected ? 'hidden md:flex' : 'flex'} min-h-0 w-full flex-1 flex-col border-stone-200 bg-white md:w-72 md:flex-none md:shrink-0 md:border-r`}>
         <div className="space-y-2 border-b border-stone-200 p-3">
           <div className="flex items-center justify-between"><h1 className="font-semibold">Docs</h1>
             <a className="btn px-2 text-xs" href={`/api/projects/${key}/export.zip`} title="Download everything as repo files"><Download size={13} />Export</a></div>
@@ -58,9 +58,12 @@ export function DocsPage() {
         )}
         <ErrorText error={create.error} />
       </div>
-      <div className="min-w-0 flex-1">
+      <div className={`${selected ? 'flex' : 'hidden md:flex'} min-h-0 min-w-0 flex-1 flex-col`}>
+        {selected && <button className="flex items-center gap-1.5 border-b border-stone-200 bg-stone-50 px-3 py-1.5 text-left text-sm text-stone-600 md:hidden" onClick={() => setParams({})}><ArrowLeft size={14} />All docs</button>}
+        <div className="min-h-0 flex-1">
         {selected && project.data ? <DocEditor key={selected.id} artifactId={selected.id} canEdit={canEdit} projectId={project.data.id} workItemId={selected.work_item_id ?? undefined} onDeleted={() => setParams({})} />
           : <div className="p-6"><Empty>Pick a document. Project-level docs (glossary, ADRs) are shared by every work item and every agent.</Empty></div>}
+        </div>
       </div>
     </div>
   );

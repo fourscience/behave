@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import {
   CheckCircle2, Circle, CircleDot, SkipForward, ShieldCheck, ShieldX, Bot, FileText, Hammer, Search, Play, GitPullRequest,
-  ExternalLink, RefreshCw, Trash2, Send, Save, Layers, Plus, AlertTriangle, Lock, Link2, GitBranch, BookOpen,
+  ExternalLink, RefreshCw, Trash2, Send, Save, Layers, Plus, AlertTriangle, Lock, Link2, GitBranch, BookOpen, ListChecks,
 } from 'lucide-react';
 import { ReferencePicker, ReferenceRow } from '../components/References.tsx';
 import { api, ApiError } from '../lib/api.ts';
@@ -12,7 +12,7 @@ import { rt } from '../lib/realtime.ts';
 import { useMe, useMeta, usePresence, useProject, useProjectKey, useRunText } from '../lib/hooks.ts';
 import { useItems } from './Board.tsx';
 import type { FlowStep, Gate, Role, Run, WorkItem } from '../lib/types.ts';
-import { Avatar, Empty, ErrorText, Markdown, Modal, PHASE_STYLE, RoleChip, Spinner, StageBadge, Tabs, timeAgo, VerdictBadge, roleDef, useRoleDefs } from '../components/ui.tsx';
+import { Avatar, Drawer, Empty, ErrorText, Markdown, Modal, PHASE_STYLE, RoleChip, Spinner, StageBadge, Tabs, timeAgo, VerdictBadge, roleDef, useRoleDefs } from '../components/ui.tsx';
 import { DocEditor } from '../components/DocEditor.tsx';
 import { IterateButton } from '../components/Iterate.tsx';
 import { LevelChip } from '../components/Level.tsx';
@@ -55,6 +55,8 @@ function WorkItemView({ id }: { id: string }) {
   const activeStep = w?.flow.steps.find((s) => status.get(s.id)?.status === 'active') ?? w?.flow.steps[0];
   const stepId = params.get('step') ?? activeStep?.id;
   const step = w?.flow.steps.find((s) => s.id === stepId);
+  const [steps, setSteps] = useState(false);
+  useEffect(() => setSteps(false), [stepId, tab]);
 
   useEffect(() => {
     if (project.data && tab !== 'docs') rt.setPresence({ projectId: project.data.id, workItemId: id, view: tab });
@@ -69,7 +71,40 @@ function WorkItemView({ id }: { id: string }) {
     <div className="flex h-full min-h-0 flex-col">
       <Header w={w} canEdit={canEdit} presence={presence} />
       <div className="flex min-h-0 flex-1">
-        <aside className="w-72 shrink-0 overflow-y-auto border-r border-stone-200 bg-white p-3" aria-label="Lifecycle">
+        <aside className="hidden w-72 shrink-0 overflow-y-auto border-r border-stone-200 bg-white p-3 md:block" aria-label="Lifecycle">{lifecycle()}</aside>
+        <Drawer open={steps} onClose={() => setSteps(false)} title="Lifecycle"><div className="p-3">{lifecycle()}</div></Drawer>
+        <section className="flex min-w-0 flex-1 flex-col">
+          <div className="flex items-center bg-white px-2 sm:px-4">
+            <button className="btn btn-ghost mr-1 shrink-0 px-2 md:hidden" onClick={() => setSteps(true)} aria-label="Lifecycle steps"><ListChecks size={16} /></button>
+            <div className="min-w-0 flex-1">
+            <Tabs<Tab> value={tab} onChange={(t) => setTab(t)} tabs={[
+              { id: 'step', label: w.flow.steps.length ? 'Step' : 'Overview' },
+              { id: 'docs', label: `Docs (${w.artifacts.filter((a) => a.work_item_id).length})` },
+              { id: 'thread', label: 'Thread' },
+              { id: 'runs', label: 'Agent runs' },
+              { id: 'links', label: `Links (${w.links.length})` },
+              { id: 'activity', label: 'Activity' },
+            ]} />
+            </div>
+          </div>
+          <div className="min-h-0 flex-1 overflow-auto">
+            {tab === 'step' && !w.flow.steps.length && <Overview w={w} canEdit={canEdit} />}
+            {tab === 'step' && step && <StepPanel w={w} step={step} status={status.get(step.id)?.status ?? 'todo'} canEdit={canEdit} openDoc={openDoc} />}
+            {tab === 'docs' && <DocsTab w={w} canEdit={canEdit} path={params.get('doc')} setPath={(p) => setTab('docs', { doc: p })} />}
+            {tab === 'thread' && <Thread w={w} canEdit={canEdit} />}
+            {tab === 'runs' && <RunsTab w={w} />}
+            {tab === 'links' && <LinksTab w={w} canEdit={canEdit} />}
+            {tab === 'activity' && <div className="p-4"><ActivityList workItemId={w.id} /></div>}
+          </div>
+        </section>
+      </div>
+    </div>
+  );
+
+  function lifecycle() {
+    if (!w || !meta.data) return null;
+    return (
+      <>
           {meta.data.phases.map((ph) => {
             const steps = w.flow.steps.filter((s) => (ph.stages as readonly string[]).includes(s.stage));
             if (!steps.length) return null;
@@ -102,31 +137,9 @@ function WorkItemView({ id }: { id: string }) {
           })}
           {!w.flow.steps.length && <div className="text-sm text-stone-600"><LevelChip level={w.level} /> <p className="mt-2 text-xs">No flow of its own: it moves as the work under it moves.</p></div>}
           <ChildrenList w={w} canEdit={canEdit} />
-        </aside>
-        <section className="flex min-w-0 flex-1 flex-col">
-          <div className="bg-white px-4">
-            <Tabs<Tab> value={tab} onChange={(t) => setTab(t)} tabs={[
-              { id: 'step', label: w.flow.steps.length ? 'Step' : 'Overview' },
-              { id: 'docs', label: `Docs (${w.artifacts.filter((a) => a.work_item_id).length})` },
-              { id: 'thread', label: 'Thread' },
-              { id: 'runs', label: 'Agent runs' },
-              { id: 'links', label: `Links (${w.links.length})` },
-              { id: 'activity', label: 'Activity' },
-            ]} />
-          </div>
-          <div className="min-h-0 flex-1 overflow-auto">
-            {tab === 'step' && !w.flow.steps.length && <Overview w={w} canEdit={canEdit} />}
-            {tab === 'step' && step && <StepPanel w={w} step={step} status={status.get(step.id)?.status ?? 'todo'} canEdit={canEdit} openDoc={openDoc} />}
-            {tab === 'docs' && <DocsTab w={w} canEdit={canEdit} path={params.get('doc')} setPath={(p) => setTab('docs', { doc: p })} />}
-            {tab === 'thread' && <Thread w={w} canEdit={canEdit} />}
-            {tab === 'runs' && <RunsTab w={w} />}
-            {tab === 'links' && <LinksTab w={w} canEdit={canEdit} />}
-            {tab === 'activity' && <div className="p-4"><ActivityList workItemId={w.id} /></div>}
-          </div>
-        </section>
-      </div>
-    </div>
-  );
+      </>
+    );
+  }
 }
 
 function ParentSelect({ w, onChange }: { w: WorkItem; onChange: (id: string | null) => void }) {
@@ -141,7 +154,7 @@ function ParentSelect({ w, onChange }: { w: WorkItem; onChange: (id: string | nu
   );
 }
 
-function StepStatusIcon({ status, gate }: { status: string; gate?: Gate }) {
+export function StepStatusIcon({ status, gate }: { status: string; gate?: Gate }) {
   if (gate?.status === 'approved' || status === 'done') return <CheckCircle2 size={14} className="mt-0.5 shrink-0 text-emerald-600" />;
   if (gate?.status === 'rejected') return <ShieldX size={14} className="mt-0.5 shrink-0 text-rose-600" />;
   if (status === 'skipped') return <SkipForward size={14} className="mt-0.5 shrink-0 text-stone-400" />;
@@ -157,7 +170,7 @@ function Header({ w, canEdit, presence }: { w: WorkItem; canEdit: boolean; prese
   const patch = useMutation({ mutationFn: (body: Record<string, unknown>) => api(`/api/work-items/${w.id}`, { method: 'PATCH', body }), onSuccess: () => { void queryClient.invalidateQueries({ queryKey: ['item'] }); void queryClient.invalidateQueries({ queryKey: ['items'] }); } });
   const people = [...new Map(presence.map((p) => [p.userId, p])).values()];
   return (
-    <div className="border-b border-stone-200 bg-white px-4 py-3">
+    <div className="border-b border-stone-200 bg-white px-3 py-2 sm:px-4 sm:py-3">
       <div className="flex flex-wrap items-center gap-2 text-xs text-stone-500">
         <Link to={`/p/${key}/board`} className="hover:underline">Board</Link><span>/</span>
         {w.ancestors.map((a) => <span key={a.id} className="flex items-center gap-1"><Link className="flex items-center gap-1 hover:underline" to={`/p/${key}/w/${a.number}`} title={a.summary}><LevelChip level={a.level} short />{a.title}</Link><span>/</span></span>)}
@@ -165,7 +178,7 @@ function Header({ w, canEdit, presence }: { w: WorkItem; canEdit: boolean; prese
         <span className="ml-auto flex items-center gap-1">{people.map((p) => <Avatar key={p.userId} name={p.name} size={20} />)}{people.length > 0 && <span>here now</span>}</span>
       </div>
       <div className="mt-1 flex flex-wrap items-center gap-3">
-        <input aria-label="Title" className="min-w-64 flex-1 rounded border border-transparent bg-transparent px-1 text-lg font-semibold hover:border-stone-200 focus:border-stone-400 focus:outline-none" value={title} disabled={!canEdit}
+        <input aria-label="Title" className="min-w-0 basis-full rounded border sm:min-w-64 sm:flex-1 sm:basis-auto border-transparent bg-transparent px-1 text-lg font-semibold hover:border-stone-200 focus:border-stone-400 focus:outline-none" value={title} disabled={!canEdit}
           onChange={(e) => setTitle(e.target.value)} onBlur={() => title !== w.title && title.trim() && patch.mutate({ title })} />
         <LevelChip level={w.level} />
         <StageBadge stage={w.stage} />
@@ -202,7 +215,7 @@ function StepPanel({ w, step, status, canEdit, openDoc }: { w: WorkItem; step: F
   const artifact = artifactPath && !artifactPath.includes('{') ? w.artifacts.find((a) => a.path === artifactPath && (step.artifact!.startsWith('/') ? !a.work_item_id : a.work_item_id)) : undefined;
   const policy = step.agent ? meta.data?.contextPolicy[step.agent] : undefined;
   return (
-    <div className="mx-auto max-w-4xl space-y-4 p-5">
+    <div className="mx-auto max-w-4xl space-y-4 p-4 sm:p-5">
       <div>
         <div className="flex flex-wrap items-center gap-2">
           <h2 className="text-lg font-semibold">{step.title}</h2>
@@ -323,7 +336,7 @@ export function RunCard({ run, open: initiallyOpen }: { run: Run; open?: boolean
             {run.error && <ErrorText error={new Error(run.error)} />}
             {text ? <Markdown>{text}</Markdown> : <Spinner />}
           </div>
-          <div className="border-l border-stone-200 bg-stone-50 p-3 text-xs">
+          <div className="border-t border-stone-200 bg-stone-50 p-3 text-xs md:border-l md:border-t-0">
             <div className="label">Context it saw</div>
             <ul className="space-y-0.5">{run.context?.documents?.map((d) => <li key={d.path} className="font-mono">{d.path}{d.version ? ` v${d.version}` : ''}</li>)}</ul>
             {run.context?.thread > 0 && <p className="mt-1">+ {run.context.thread} thread messages</p>}
@@ -497,8 +510,8 @@ function DocsTab({ w, canEdit, path, setPath }: { w: WorkItem; canEdit: boolean;
     onSuccess: (a) => { setNewPath(''); queryClient.invalidateQueries({ queryKey: ['item', w.id] }); setPath(a.path); },
   });
   return (
-    <div className="flex h-full min-h-[500px]">
-      <div className="w-56 shrink-0 overflow-auto border-r border-stone-200 bg-white p-2 text-sm">
+    <div className="flex h-full min-h-[500px] flex-col md:flex-row">
+      <div className="max-h-44 w-full shrink-0 overflow-auto border-b border-stone-200 bg-white p-2 text-sm md:max-h-none md:w-56 md:border-b-0 md:border-r">
         <div className="label px-1">work/{w.number}-{w.slug}/</div>
         {mine.map((a) => <DocLink key={a.id} a={a} active={selected?.id === a.id} onClick={() => setPath(a.path)} />)}
         {canEdit && (
@@ -511,7 +524,7 @@ function DocsTab({ w, canEdit, path, setPath }: { w: WorkItem; canEdit: boolean;
         <div className="label mt-4 px-1">Project</div>
         {shared.map((a) => <DocLink key={a.id} a={a} active={selected?.id === a.id} onClick={() => setPath(a.path)} />)}
       </div>
-      <div className="min-w-0 flex-1">
+      <div className="min-h-0 min-w-0 flex-1">
         {selected && project.data ? <DocEditor key={selected.id} artifactId={selected.id} canEdit={canEdit} projectId={project.data.id} workItemId={w.id}
           onDeleted={() => { queryClient.invalidateQueries({ queryKey: ['item', w.id] }); setPath(''); }} /> : <div className="p-6"><Empty>No documents yet.</Empty></div>}
       </div>
@@ -531,7 +544,8 @@ function DocLink({ a, active, onClick }: { a: WorkItem['artifacts'][number]; act
 
 // ---------------- Thread ----------------
 
-function Thread({ w, canEdit }: { w: WorkItem; canEdit: boolean }) {
+/** The work item's conversation with the team and the elephant. Also the chat in the workspace. */
+export function Thread({ w, canEdit, compact }: { w: WorkItem; canEdit: boolean; compact?: boolean }) {
   const skills = ['', 'grill', 'frame-problem', 'shape-pitch', 'premortem', 'example-map', 'model-domain', 'spike', 'do-less', 'status-brief'];
   const msgs = useQuery({ queryKey: ['messages', w.id], queryFn: () => api<any[]>(`/api/work-items/${w.id}/messages`) });
   const key = useProjectKey();
@@ -542,13 +556,15 @@ function Thread({ w, canEdit }: { w: WorkItem; canEdit: boolean }) {
   const [ask, setAsk] = useState(true);
   const [skill, setSkill] = useState(w.stage === 'discover' ? 'grill' : '');
   const [saving, setSaving] = useState<any>(null);
+  const end = useRef<HTMLDivElement>(null);
+  useEffect(() => { end.current?.scrollIntoView({ block: 'end' }); }, [msgs.data?.length, !!pendingChat, live.length > 0]);
   const send = useMutation({
     mutationFn: () => api(`/api/work-items/${w.id}/messages`, { body: { body, ask: ask ? { skill: skill || undefined } : undefined } }),
     onSuccess: () => { setBody(''); queryClient.invalidateQueries({ queryKey: ['messages', w.id] }); queryClient.invalidateQueries({ queryKey: ['runs'] }); },
   });
   return (
-    <div className="mx-auto flex h-full max-w-3xl flex-col p-4">
-      <p className="mb-3 text-xs text-stone-500">The thread is where people think together with the <b>elephant</b> (the agent that holds context). Reviewers (goldfish) and builders never see it, so decisions must be saved into artifacts.</p>
+    <div className={`mx-auto flex h-full max-w-3xl flex-col ${compact ? 'px-3 pt-3 sm:px-4' : 'p-3 sm:p-4'}`}>
+      <p className={`mb-3 text-xs text-stone-500 ${compact ? 'hidden sm:block' : ''}`}>The thread is where people think together with the <b>elephant</b> (the agent that holds context). Reviewers (goldfish) and builders never see it, so decisions must be saved into artifacts.</p>
       <div className="flex-1 space-y-3">
         {msgs.data?.length === 0 && <Empty>Start with an idea or a question. With "Ask the elephant" on, it replies using the chosen skill (grill asks one question at a time).</Empty>}
         {msgs.data?.map((m) => (
@@ -562,11 +578,11 @@ function Thread({ w, canEdit }: { w: WorkItem; canEdit: boolean }) {
             </div>
           </div>
         ))}
-        {pendingChat && <div className="flex gap-2"><span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-stone-900 text-white"><Bot size={14} /></span><div className="flex-1 rounded-lg bg-white px-3 py-2 ring-1 ring-stone-200">{live ? <Markdown>{live}</Markdown> : <Spinner />}</div></div>}
+        {pendingChat && <div className="flex gap-2"><span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-stone-900 text-white"><Bot size={14} /></span><div className="min-w-0 flex-1 rounded-lg bg-white px-3 py-2 ring-1 ring-stone-200">{live ? <Markdown>{live}</Markdown> : <Spinner />}</div></div>}
       </div>
       {canEdit && (
-        <form className="sticky bottom-0 mt-4 space-y-2 rounded-lg border border-stone-200 bg-white p-2 shadow-sm" onSubmit={(e) => { e.preventDefault(); if (body.trim()) send.mutate(); }}>
-          <textarea className="input border-0 focus:ring-0" rows={3} value={body} onChange={(e) => setBody(e.target.value)} placeholder="Write to the team, or ask the elephant…"
+        <form className={`sticky bottom-0 mt-4 space-y-2 rounded-lg border border-stone-200 bg-white p-2 shadow-sm ${compact ? 'mb-3 pb-safe' : ''}`} onSubmit={(e) => { e.preventDefault(); if (body.trim()) send.mutate(); }}>
+          <textarea className="input resize-none border-0 focus:ring-0" rows={compact ? 2 : 3} value={body} onChange={(e) => setBody(e.target.value)} placeholder="Write to the team, or ask the elephant…"
             onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && body.trim()) send.mutate(); }} />
           <div className="flex flex-wrap items-center gap-2">
             <label className="flex items-center gap-1.5 text-sm"><input type="checkbox" checked={ask} onChange={(e) => setAsk(e.target.checked)} />Ask the elephant</label>
@@ -576,6 +592,8 @@ function Thread({ w, canEdit }: { w: WorkItem; canEdit: boolean }) {
           <ErrorText error={send.error} />
         </form>
       )}
+      {/* After the sticky composer, so scrolling to it leaves the newest message above the composer. */}
+      <div ref={end} />
       {saving && <SaveToArtifact w={w} message={saving} onClose={() => setSaving(null)} />}
     </div>
   );

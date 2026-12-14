@@ -29,7 +29,7 @@ export function useArtifact(id?: string) {
 export function DocEditor({ artifactId, canEdit, projectId, workItemId, onDeleted }: { artifactId: string; canEdit: boolean; projectId: string; workItemId?: string; onDeleted?: () => void }) {
   const me = useMe();
   const art = useArtifact(artifactId);
-  const [mode, setMode] = useState<'edit' | 'split' | 'read'>(canEdit ? 'split' : 'read');
+  const [mode, setMode] = useState<'edit' | 'split' | 'read'>(canEdit && !window.matchMedia('(max-width: 767px)').matches ? 'split' : 'read');
   const [text, setText] = useState('');
   const [peers, setPeers] = useState<{ name: string; color: string }[]>([]);
   const [synced, setSynced] = useState(false);
@@ -97,7 +97,7 @@ export function DocEditor({ artifactId, canEdit, projectId, workItemId, onDelete
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex flex-wrap items-center gap-2 border-b border-stone-200 bg-white px-3 py-2">
-        <span className="font-mono text-sm font-medium">{a.path}</span>
+        <span className="min-w-0 truncate font-mono text-sm font-medium">{a.path}</span>
         <span className="chip bg-stone-100 text-stone-600">v{a.version}</span>
         {latest?.source === 'agent' && <span className="chip bg-sky-50 text-sky-700"><Bot size={11} />last version by an agent - review it</span>}
         <div className="flex -space-x-1">{peers.map((p, i) => <span key={i} className="rounded-full ring-2" style={{ ['--tw-ring-color' as string]: p.color }}><Avatar name={p.name} size={20} /></span>)}</div>
@@ -105,23 +105,23 @@ export function DocEditor({ artifactId, canEdit, projectId, workItemId, onDelete
         <div className="ml-auto flex items-center gap-1">
           <div className="flex rounded-md border border-stone-300 p-0.5">
             {canEdit && <button className={`rounded px-1.5 py-0.5 ${mode === 'edit' ? 'bg-stone-200' : ''}`} onClick={() => setMode('edit')} title="Edit"><Pencil size={13} /></button>}
-            {canEdit && <button className={`rounded px-1.5 py-0.5 ${mode === 'split' ? 'bg-stone-200' : ''}`} onClick={() => setMode('split')} title="Split"><Columns2 size={13} /></button>}
+            {canEdit && <button className={`hidden rounded px-1.5 py-0.5 md:inline-block ${mode === 'split' ? 'bg-stone-200' : ''}`} onClick={() => setMode('split')} title="Split"><Columns2 size={13} /></button>}
             <button className={`rounded px-1.5 py-0.5 ${mode === 'read' ? 'bg-stone-200' : ''}`} onClick={() => setMode('read')} title="Read"><Eye size={13} /></button>
           </div>
           <button className={`btn btn-ghost px-2 ${panel === 'comments' ? 'bg-stone-200' : ''}`} onClick={() => setPanel(panel === 'comments' ? 'none' : 'comments')} title="Comments"><MessageSquare size={14} /></button>
           <button className={`btn btn-ghost px-2 ${panel === 'history' ? 'bg-stone-200' : ''}`} onClick={() => setPanel(panel === 'history' ? 'none' : 'history')} title="Versions and readers"><History size={14} /></button>
-          {canEdit && <button className="btn" onClick={() => save.mutate(prompt('Version note (optional)') ?? undefined)} disabled={save.isPending} title="Save the current text as a numbered version. Gates and reviews refer to versions."><Save size={14} />Save version</button>}
+          {canEdit && <button className="btn" onClick={() => save.mutate(prompt('Version note (optional)') ?? undefined)} disabled={save.isPending} title="Save the current text as a numbered version. Gates and reviews refer to versions."><Save size={14} /><span className="hidden sm:inline">Save version</span></button>}
           {canEdit && onDeleted && <button className="btn btn-ghost px-2 text-rose-600" onClick={() => confirm(`Delete ${a.path}?`) && del.mutate()} title="Delete"><Trash2 size={14} /></button>}
         </div>
       </div>
       <ErrorText error={save.error} />
-      <div className="flex min-h-0 flex-1">
+      <div className="relative flex min-h-0 flex-1">
         <div data-doc-body className={`min-w-0 flex-1 overflow-auto bg-white ${mode === 'read' ? 'hidden' : ''}`}>
           {!synced && <div className="p-4"><Spinner /></div>}
           <div ref={host} className="h-full" />
         </div>
         {mode !== 'edit' && (
-          <div data-doc-body className={`min-w-0 flex-1 overflow-auto p-5 ${mode === 'split' ? 'border-l border-stone-200 bg-stone-50' : 'bg-white'}`}>
+          <div data-doc-body className={`min-w-0 flex-1 overflow-auto p-4 sm:p-5 ${mode === 'split' ? 'border-l border-stone-200 bg-stone-50' : 'bg-white'}`}>
             {viewVersion !== null && old.data ? (
               <>
                 <div className="mb-3 flex items-center gap-2 rounded-md bg-amber-50 px-3 py-2 text-sm">Viewing v{viewVersion}<button className="btn ml-auto" onClick={() => setViewVersion(null)}>Back to live</button></div>
@@ -131,7 +131,7 @@ export function DocEditor({ artifactId, canEdit, projectId, workItemId, onDelete
           </div>
         )}
         {panel === 'history' && (
-          <aside className="w-64 shrink-0 overflow-auto border-l border-stone-200 bg-white p-3 text-sm">
+          <aside className="absolute inset-y-0 right-0 z-10 w-64 shrink-0 overflow-auto border-l border-stone-200 bg-white p-3 text-sm shadow-lg md:static md:shadow-none">
             <h3 className="label">Versions</h3>
             <ul className="space-y-1">
               {a.versions.map((v) => (
@@ -189,7 +189,7 @@ const comments = useQuery({ queryKey: ['comments', artifactId], queryFn: () => a
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['comments', artifactId] }),
   });
   return (
-    <aside className="flex w-72 shrink-0 flex-col border-l border-stone-200 bg-white">
+    <aside className="absolute inset-y-0 right-0 z-10 flex w-72 max-w-full shrink-0 flex-col border-l border-stone-200 bg-white shadow-lg md:static md:shadow-none">
       <div className="flex-1 space-y-3 overflow-auto p-3">
         {comments.data?.length === 0 && <p className="text-sm text-stone-400">No comments yet. Select text in the document to quote it. Open comments are given to agents as feedback; only people resolve them.</p>}
         {workItemId && canRevise && (comments.data?.filter((c) => !c.resolved).length ?? 0) > 0 && (

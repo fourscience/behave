@@ -32,7 +32,7 @@ export function OverviewPage() {
   const gates = (inbox.data?.gates ?? []).filter((g) => g.project_key === key);
 
   return (
-    <div className="mx-auto max-w-6xl p-6">
+    <div className="mx-auto max-w-6xl p-4 sm:p-6">
       <PageHeader title={project.data?.name} subtitle={project.data?.description} />
       <div className="mb-6 grid grid-cols-2 gap-3 md:grid-cols-5">
         {meta.data?.phases.map((ph) => {
