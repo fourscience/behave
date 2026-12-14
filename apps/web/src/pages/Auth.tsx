@@ -10,15 +10,15 @@ import type { Role } from '../lib/types.ts';
 export function Logo({ small }: { small?: boolean }) {
   return (
     <div className="flex items-center gap-2">
-      <svg width={small ? 22 : 30} height={small ? 22 : 30} viewBox="0 0 64 64" aria-hidden>
+      <svg width={small ? 22 : 30} height={small ? 22 : 30} viewBox="0 0 64 64" aria-hidden className="text-stone-900">
         <defs>
           <linearGradient id="helion-sun" x1="0" y1="0" x2="0" y2="1">
             <stop offset="0" stopColor="#fbbf24" />
             <stop offset="1" stopColor="#f97316" />
           </linearGradient>
         </defs>
-        <rect x="8" y="8" width="13" height="48" rx="6.5" fill="#1c1917" />
-        <rect x="43" y="8" width="13" height="48" rx="6.5" fill="#1c1917" />
+        <rect x="8" y="8" width="13" height="48" rx="6.5" fill="currentColor" />
+        <rect x="43" y="8" width="13" height="48" rx="6.5" fill="currentColor" />
         <circle cx="32" cy="32" r="8" fill="url(#helion-sun)" />
       </svg>
       <span className={`font-semibold tracking-tight ${small ? 'text-base' : 'text-xl'}`}>helion</span>

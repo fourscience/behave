@@ -52,7 +52,7 @@ export function Avatar({ name, size = 24, ring }: { name: string; size?: number;
   const hue = [...name].reduce((h, c) => h + c.charCodeAt(0), 0) % 360;
   const initials = (name.match(/\p{L}+/gu) ?? ['?']).map((p) => p[0]).slice(0, 2).join('').toUpperCase();
   return (
-    <span title={name} className={`inline-flex shrink-0 items-center justify-center rounded-full font-semibold text-white ${ring ? 'ring-2 ring-white' : ''}`} style={{ width: size, height: size, fontSize: size * 0.4, background: `hsl(${hue} 55% 45%)` }}>
+    <span title={name} className={`inline-flex shrink-0 items-center justify-center rounded-full font-semibold text-white ${ring ? 'ring-2 ring-white' : ''}`} style={{ width: size, height: size, fontSize: size * 0.4, background: `hsl(${hue} 55% 45%)`, color: '#fff' }}>
       {initials}
     </span>
   );
@@ -65,7 +65,7 @@ export function Modal({ title, onClose, children, wide }: { title: string; onClo
     return () => window.removeEventListener('keydown', k);
   }, [onClose]);
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-stone-900/40 p-2 pt-4 sm:p-4 sm:pt-[8vh]" onMouseDown={onClose}>
+    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/50 p-2 pt-4 sm:p-4 sm:pt-[8vh]" onMouseDown={onClose}>
       <div className={`card w-full ${wide ? 'max-w-3xl' : 'max-w-lg'} shadow-xl`} onMouseDown={(e) => e.stopPropagation()} role="dialog" aria-label={title}>
         <div className="flex items-center justify-between border-b border-stone-200 px-4 py-3">
           <h2 className="font-semibold">{title}</h2>
@@ -87,7 +87,7 @@ export function Drawer({ open, onClose, side = 'left', title, children }: { open
   }, [open, onClose]);
   if (!open) return null;
   return (
-    <div className="fixed inset-0 z-40 flex bg-stone-900/40" onMouseDown={onClose}>
+    <div className="fixed inset-0 z-40 flex bg-black/50" onMouseDown={onClose}>
       <div role="dialog" aria-label={title} onMouseDown={(e) => e.stopPropagation()}
         className={`flex h-full w-[85vw] max-w-sm flex-col bg-white shadow-xl ${side === 'right' ? 'ml-auto' : ''}`}>
         <div className="flex items-center justify-between border-b border-stone-200 px-3 py-2">
