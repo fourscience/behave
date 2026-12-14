@@ -1,7 +1,10 @@
-export type Role = 'po' | 'pm' | 'ba' | 'ux' | 'qa' | 'dev';
+/** A role key. Each project defines its own roles; the built-in flows sign with the preset keys. */
+export type Role = string;
+export type RoleColor = 'amber' | 'lime' | 'teal' | 'fuchsia' | 'violet' | 'sky' | 'rose' | 'orange' | 'emerald' | 'indigo' | 'stone';
+export type RoleDef = { key: string; label: string; name: string; description?: string; color: RoleColor; position?: number };
 export type Access = 'admin' | 'editor' | 'viewer';
 export type User = { id: string; email: string; name: string; is_admin: boolean };
-export type Project = { id: string; key: string; name: string; description: string; settings: Record<string, string>; me: { access: Access; roles: Role[] } };
+export type Project = { id: string; key: string; name: string; description: string; settings: Record<string, string>; me: { access: Access; roles: Role[] }; roles: RoleDef[] };
 export type StepKind = 'doc' | 'skill' | 'review' | 'gate' | 'build';
 export type FlowStep = {
   id: string; stage: string; title: string; kind: StepKind; owners: Role[]; skill?: string; agent?: string; artifact?: string;
@@ -42,7 +45,7 @@ export type Run = {
 };
 export type Meta = {
   levels: { key: LevelKey; label: string; blurb: string; flow: boolean }[];
-  roles: Role[]; agents: string[]; stages: string[];
+  rolePreset: RoleDef[]; agents: string[]; stages: string[];
   phases: { key: string; label: string; blurb: string; stages: string[] }[];
   gates: Record<string, { label: string; question: string }>;
   contextPolicy: Record<string, { sees: string; never: string }>;

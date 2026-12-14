@@ -82,7 +82,16 @@ a review, or a gate. New work picks its flow from a few risk questions, so proce
 A feature can be split into **slices**, and each slice becomes its own `flow-lite` child item.
 
 ### Roles and gates
-Members have an access level (admin, editor, viewer) and roles: PO, PM, BA, UX, QA, Dev.
+Members have an access level (admin, editor, viewer) and roles. Each project defines its own roles
+under **People & roles**. A new project starts from a suggested preset (PO, PM, BA, UX, QA, Dev, the
+roles the built-in flows sign with). Admins can then:
+- rename a role (label, name, description, color),
+- add a role from the suggestions (Tech lead, Security, Ops, Data, Compliance, Stakeholder) or make their own,
+- remove a role. A role that still signs a gate in one of the project's flows can't be removed until
+  that flow is changed in the Library. Removing a role takes it away from members and open invites.
+
+Flows refer to roles by key, so a custom flow can have a gate signed by, say, `sec`. Saving a flow that
+names a role the project doesn't have is refused.
 The **Overview** shows a per-role lens: the steps waiting on you, and your role card.
 Gates G1–G5 are signed by the roles the flow names. The server refuses a signature when:
 - the signer doesn't hold the role,
@@ -139,7 +148,7 @@ update through Postgres `LISTEN/NOTIFY`.
 Under **Library** you can edit any skill, agent, flow (JSON with a visual preview), role card or house
 rule for a project. Saving creates a project version on top of the built-in; **Reset** goes back to
 the built-in. The server validates edits: skill and agent frontmatter must be valid, and in flows,
-step ids must be unique and gate signers must be real roles. The built-ins are read from `toolkit/`
+step ids must be unique and every role a flow names must be one of the project's roles. The built-ins are read from `toolkit/`
 when the server starts.
 
 ## Layout

@@ -2,7 +2,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { sql } from '../db.ts';
 import { httpError, projectIdFromKey, requireProject } from '../auth.ts';
-import { AGENTS, PHASES, ROLES, STAGES, GATES, LEVELS, LEVEL_KEYS, type Level } from '../domain.ts';
+import { AGENTS, PHASES, ROLE_PRESET, STAGES, GATES, LEVELS, LEVEL_KEYS, type Level } from '../domain.ts';
 import { getFlow } from '../library.ts';
 import { ancestors, reparent, createSlices, createWorkItem, getWorkItem, iterate, moveToStage, recompute, setStepStatus } from '../workitems.ts';
 import { gateChecks, gatesForItem, signGate } from '../gates.ts';
@@ -18,7 +18,7 @@ export async function loadItem(req: FastifyRequest, id: string, min: 'viewer' | 
 }
 
 export function workRoutes(app: FastifyInstance) {
-  app.get('/api/meta', async () => ({ levels: LEVELS, roles: ROLES, agents: AGENTS, phases: PHASES, stages: STAGES, gates: GATES, contextPolicy: CONTEXT_POLICY }));
+  app.get('/api/meta', async () => ({ levels: LEVELS, rolePreset: ROLE_PRESET, agents: AGENTS, phases: PHASES, stages: STAGES, gates: GATES, contextPolicy: CONTEXT_POLICY }));
 
   app.get('/api/projects/:key/work-items', async (req) => {
     const id = await projectIdFromKey((req.params as { key: string }).key);
@@ -143,7 +143,7 @@ export function workRoutes(app: FastifyInstance) {
   app.post('/api/work-items/:id/gates/:stepId', async (req, reply) => {
     const { id, stepId } = req.params as { id: string; stepId: string };
     const { w, user, member } = await loadItem(req, id, 'editor');
-    const body = z.object({ role: z.enum(ROLES), decision: z.enum(['approve', 'reject']), comment: z.string().optional(), override_reason: z.string().optional() }).parse(req.body);
+    const body = z.object({ role: z.string(), decision: z.enum(['approve', 'reject']), comment: z.string().optional(), override_reason: z.string().optional() }).parse(req.body);
     const step = (await getFlow(w.project_id, w.flow_key)).steps.find((s) => s.id === stepId);
     if (!step) throw httpError(404, 'Unknown step');
     try {

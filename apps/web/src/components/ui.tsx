@@ -1,18 +1,27 @@
-import { useEffect, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, type ReactNode } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { X, Sunrise, SunMedium, Sun, Sunset, Moon, Loader2 } from 'lucide-react';
-import type { Role } from '../lib/types.ts';
+import type { Role, RoleColor, RoleDef } from '../lib/types.ts';
 
-export const ROLE_LABEL: Record<Role, string> = { po: 'PO', pm: 'PM', ba: 'BA', ux: 'UX', qa: 'QA', dev: 'Dev' };
-export const ROLE_NAME: Record<Role, string> = { po: 'Product Owner', pm: 'Project / delivery manager', ba: 'Business Analyst', ux: 'UX designer', qa: 'QA', dev: 'Developer' };
-const ROLE_COLOR: Record<Role, string> = {
-  po: 'bg-amber-100 text-amber-800', pm: 'bg-lime-100 text-lime-800', ba: 'bg-teal-100 text-teal-800',
-  ux: 'bg-fuchsia-100 text-fuchsia-800', qa: 'bg-violet-100 text-violet-800', dev: 'bg-sky-100 text-sky-800',
+export const ROLE_COLOR: Record<RoleColor, string> = {
+  amber: 'bg-amber-100 text-amber-800', lime: 'bg-lime-100 text-lime-800', teal: 'bg-teal-100 text-teal-800',
+  fuchsia: 'bg-fuchsia-100 text-fuchsia-800', violet: 'bg-violet-100 text-violet-800', sky: 'bg-sky-100 text-sky-800',
+  rose: 'bg-rose-100 text-rose-800', orange: 'bg-orange-100 text-orange-800', emerald: 'bg-emerald-100 text-emerald-800',
+  indigo: 'bg-indigo-100 text-indigo-800', stone: 'bg-stone-200 text-stone-700',
 };
 
-export function RoleChip({ role, muted }: { role: Role; muted?: boolean }) {
-  return <span className={`chip ${muted ? 'bg-stone-100 text-stone-500' : ROLE_COLOR[role]}`} title={ROLE_NAME[role]}>{ROLE_LABEL[role]}</span>;
+// The current project's roles. ProjectLayout provides them; pages outside a project pass `defs`.
+const RolesContext = createContext<RoleDef[]>([]);
+export const RolesProvider = RolesContext.Provider;
+export const useRoleDefs = () => useContext(RolesContext);
+/** A role's definition, or a plain stand-in for a key the project no longer has. */
+export const roleDef = (defs: RoleDef[], key: Role): RoleDef => defs.find((d) => d.key === key) ?? { key, label: key.toUpperCase(), name: key, color: 'stone' };
+
+export function RoleChip({ role, muted, defs }: { role: Role; muted?: boolean; defs?: RoleDef[] }) {
+  const ctx = useRoleDefs();
+  const d = roleDef(defs ?? ctx, role);
+  return <span className={`chip ${muted ? 'bg-stone-100 text-stone-500' : ROLE_COLOR[d.color] ?? ROLE_COLOR.stone}`} title={d.name}>{d.label}</span>;
 }
 
 export const PHASE_STYLE: Record<string, { icon: typeof Sun; text: string; bg: string; border: string }> = {

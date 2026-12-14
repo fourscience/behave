@@ -297,4 +297,35 @@ describe('behave core loop', () => {
     await waitFor(async () => (await call('po', 'GET', `/api/runs/${r.body.id}`)).body.status !== 'running');
     expect((await call('po', 'GET', `/api/runs/${r.body.id}`)).body.status).toBe('succeeded');
   });
+
+  it('roles: each project starts from the preset and defines its own', async () => {
+    const r = await call('po', 'GET', '/api/projects/BEH/roles');
+    expect(r.body.roles.map((x: { key: string }) => x.key)).toEqual(['po', 'pm', 'ba', 'ux', 'qa', 'dev']);
+    expect(r.body.usage.qa.flows.some((u: { title: string; as: string }) => u.title === 'G2 Ready' && u.as === 'signer')).toBe(true);
+    expect(r.body.suggestions.some((x: { key: string }) => x.key === 'sec')).toBe(true);
+
+    expect((await call('dev', 'POST', '/api/projects/BEH/roles', { key: 'sec', label: 'Sec', name: 'Security' })).status).toBe(403);
+    expect((await call('po', 'POST', '/api/projects/BEH/roles', { key: 'Bad Key', label: 'x', name: 'x' })).status).toBe(400);
+    expect((await call('po', 'POST', '/api/projects/BEH/roles', { key: 'sec', label: 'Sec', name: 'Security', color: 'rose' })).status).toBe(200);
+    expect((await call('po', 'POST', '/api/projects/BEH/roles', { key: 'sec', label: 'Sec', name: 'Security' })).status).toBe(409);
+    expect((await call('po', 'PATCH', '/api/projects/BEH/roles/po', { label: 'Owner', name: 'Product lead' })).body.label).toBe('Owner');
+
+    // Members, invites and flows may only use roles the project has.
+    const dev = (await call('dev', 'GET', '/api/auth/me')).body.user.id;
+    expect((await call('po', 'PUT', `/api/projects/BEH/members/${dev}`, { access: 'editor', roles: ['dev', 'wizard'] })).status).toBe(400);
+    expect((await call('po', 'PUT', `/api/projects/BEH/members/${dev}`, { access: 'editor', roles: ['dev', 'qa', 'sec'] })).status).toBe(200);
+    expect((await call('po', 'POST', '/api/projects/BEH/invites', { access: 'viewer', roles: ['wizard'] })).status).toBe(400);
+    const flow = (signer: string) => ({ content: JSON.stringify({ key: 'x', name: 'Security review', when: 'auth changes', steps: [{ id: 'sec', stage: 'release', title: 'Security sign-off', kind: 'gate', owners: [signer], gate: { key: 'sec', signers: [signer], evidence: [] } }] }) });
+    expect((await call('po', 'PUT', '/api/projects/BEH/library/flow/flow-security', flow('wizard'))).status).toBe(400);
+    expect((await call('po', 'PUT', '/api/projects/BEH/library/flow/flow-security', flow('sec'))).status).toBe(200);
+
+    // A role a flow still signs with cannot be removed; once free, it leaves members too.
+    expect((await call('po', 'DELETE', '/api/projects/BEH/roles/qa')).status).toBe(409);
+    expect((await call('po', 'DELETE', '/api/projects/BEH/roles/sec')).status).toBe(409);
+    expect((await call('po', 'DELETE', '/api/projects/BEH/library/flow/flow-security')).status).toBe(200);
+    expect((await call('po', 'DELETE', '/api/projects/BEH/roles/sec')).status).toBe(200);
+    const m = await call('po', 'GET', '/api/projects/BEH/members');
+    expect(m.body.members.find((x: { id: string }) => x.id === dev).roles).toEqual(['dev', 'qa']);
+    expect((await call('po', 'GET', '/api/projects/BEH')).body.roles.find((x: { key: string }) => x.key === 'po').label).toBe('Owner');
+  });
 });

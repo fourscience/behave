@@ -11,7 +11,7 @@ import { rt } from '../lib/realtime.ts';
 import { useMe, useMeta, usePresence, useProject, useProjectKey, useRunText } from '../lib/hooks.ts';
 import { useItems } from './Board.tsx';
 import type { FlowStep, Gate, Role, Run, WorkItem } from '../lib/types.ts';
-import { Avatar, Empty, ErrorText, Markdown, Modal, PHASE_STYLE, RoleChip, Spinner, StageBadge, Tabs, timeAgo, VerdictBadge, ROLE_LABEL } from '../components/ui.tsx';
+import { Avatar, Empty, ErrorText, Markdown, Modal, PHASE_STYLE, RoleChip, Spinner, StageBadge, Tabs, timeAgo, VerdictBadge, roleDef, useRoleDefs } from '../components/ui.tsx';
 import { DocEditor } from '../components/DocEditor.tsx';
 import { IterateButton } from '../components/Iterate.tsx';
 import { LevelChip } from '../components/Level.tsx';
@@ -391,6 +391,8 @@ function GatePanel({ w, step, canEdit, openDoc }: { w: WorkItem; step: FlowStep;
   const gate = w.gates.find((g) => g.step_id === step.id);
   const g = step.gate!;
   const checks = useQuery({ queryKey: ['checks', w.id, step.id, w.artifacts.map((a) => a.my_read_version).join()], queryFn: () => api<{ rule: string; ok: boolean; message: string }[]>(`/api/work-items/${w.id}/gates/${step.id}/checks`) });
+  const defs = useRoleDefs();
+  const label = (r: Role) => roleDef(defs, r).label;
   const myRoles = w.me.roles.filter((r) => [...g.signers, ...(g.optionalSigners ?? [])].includes(r));
   const [role, setRole] = useState<Role | ''>(myRoles[0] ?? '');
   const [comment, setComment] = useState('');
@@ -453,10 +455,10 @@ function GatePanel({ w, step, canEdit, openDoc }: { w: WorkItem; step: FlowStep;
         </div>
       )}
       {canEdit && gate?.status !== 'approved' && (
-        myRoles.length === 0 ? <Empty>You do not hold a role that signs this gate ({[...g.signers, ...(g.optionalSigners ?? [])].map((r) => ROLE_LABEL[r]).join(', ')}). Ask an admin in People & roles.</Empty> : (
+        myRoles.length === 0 ? <Empty>You do not hold a role that signs this gate ({[...g.signers, ...(g.optionalSigners ?? [])].map(label).join(', ')}). Ask an admin in People & roles.</Empty> : (
           <div className="card space-y-3 p-4">
             <div className="flex flex-wrap items-center gap-2 text-sm">Sign as
-              <select className="input w-auto" value={role} onChange={(e) => setRole(e.target.value as Role)}>{myRoles.map((r) => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}</select>
+              <select className="input w-auto" value={role} onChange={(e) => setRole(e.target.value as Role)}>{myRoles.map((r) => <option key={r} value={r}>{label(r)}</option>)}</select>
             </div>
             <textarea className="input" rows={2} placeholder="Comment (why, conditions, follow-ups)" value={comment} onChange={(e) => setComment(e.target.value)} />
             {failing.length > 0 && <input className="input border-amber-300" placeholder="Override reason (required to approve with failing checks; it is logged)" value={override} onChange={(e) => setOverride(e.target.value)} />}
