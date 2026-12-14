@@ -79,7 +79,9 @@ export async function runJob(job, api, o = {}) {
   const redact = (s) => secrets.reduce((acc, x) => acc.split(x).join('***'), String(s));
   let buf = '';
   let cancelled = false;
-  const flush = async () => {
+  let chain = Promise.resolve();
+  const flush = () => (chain = chain.then(send));
+  const send = async () => {
     if (!buf) return;
     const text = buf;
     buf = '';
@@ -90,14 +92,17 @@ export async function runJob(job, api, o = {}) {
   const timer = setInterval(() => void flush(), 700);
   const root = fs.mkdtempSync(path.join(o.workdir ?? os.tmpdir(), 'helion-job-'));
   const dir = path.join(root, 'repo');
-  const env = { ...process.env, ...(o.env ?? {}), GIT_TERMINAL_PROMPT: '0' };
+  const env = { ...harnessEnv(process.env), ...(o.env ?? {}), GIT_TERMINAL_PROMPT: '0' };
   const deadline = Date.now() + (job.timeout_ms ?? 30 * 60_000);
   const git = (args, opts = {}) => sh('git', [...authArgs(job.repo.push_token), ...args], { cwd: dir, env, say, redact, ...opts });
   try {
     say(`$ git clone ${job.repo.name}`);
-    const exists = (await sh('git', [...authArgs(job.repo.push_token), 'ls-remote', '--heads', job.repo.clone_url, job.branch], { env, quiet: true, redact })).out.trim().length > 0;
+    if (/^-/.test(job.repo.clone_url)) throw new Error('Refusing a repository URL that starts with "-"');
+    const remote = await sh('git', [...authArgs(job.repo.push_token), 'ls-remote', '--heads', '--', job.repo.clone_url, job.branch], { env, quiet: true, redact });
+    if (remote.code !== 0) throw new Error(`Cannot read ${job.repo.name}: ${redact(remote.out).slice(0, 300) || 'git ls-remote failed (token or URL?)'}`);
+    const exists = remote.out.trim().length > 0;
     const from = exists ? job.branch : job.repo.base_branch;
-    const clone = await sh('git', [...authArgs(job.repo.push_token), 'clone', '--depth', '50', ...(from ? ['--branch', from] : []), job.repo.clone_url, dir], { env, say, redact });
+    const clone = await sh('git', [...authArgs(job.repo.push_token), 'clone', '--depth', '50', ...(from ? ['--branch', from] : []), '--', job.repo.clone_url, dir], { env, say, redact });
     if (clone.code !== 0) throw new Error('git clone failed');
     await git(['checkout', '-B', job.branch]);
     say(exists ? `Continuing on ${job.branch} (iteration).` : `New branch ${job.branch} from ${from || 'the default branch'}.`);
@@ -106,6 +111,8 @@ export async function runJob(job, api, o = {}) {
     fs.appendFileSync(path.join(dir, '.git', 'info', 'exclude'), `\n${TASK_FILE}\n`);
 
     const summary = await runHarness(job, dir, { env, say, redact, deadline, isCancelled: () => cancelled });
+    say('Harness finished; committing.');
+    await flush();
     if (cancelled) throw new Error('Cancelled in Helion');
 
     await git(['add', '-A']);
@@ -129,6 +136,12 @@ export async function runJob(job, api, o = {}) {
     clearInterval(timer);
     fs.rmSync(root, { recursive: true, force: true });
   }
+}
+
+/** What a harness may see of this machine's environment: its own logins, not the runner's or Helion's secrets. */
+export function harnessEnv(env) {
+  const hidden = /^(HELION_|APP_SECRET$|DATABASE_URL$|TEST_DATABASE_URL$|PG[A-Z]*$|GITHUB_TOKEN$|ACTIONS_)/;
+  return Object.fromEntries(Object.entries(env).filter(([k]) => !hidden.test(k) || /^HELION_(CLAUDE|CODEX|COPILOT)_(BIN|ARGS)$|^HELION_HARNESS_CMD$/.test(k)));
 }
 
 /** Basic auth header for https remotes, so the token never sits in a URL or in .git/config. */

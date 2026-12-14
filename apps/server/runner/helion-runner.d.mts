@@ -14,3 +14,4 @@ export function startRunner(o: {
   env?: Record<string, string>;
   log?: (m: string) => void;
 }): Promise<void>;
+export function harnessEnv(env: NodeJS.ProcessEnv): Record<string, string>;

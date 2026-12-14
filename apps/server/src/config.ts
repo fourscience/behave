@@ -18,6 +18,9 @@ export const config = {
   anthropicApiKey: process.env.ANTHROPIC_API_KEY,
   openaiApiKey: process.env.OPENAI_API_KEY,
   // The server's own runner (ADR 0002): runs builder harnesses on this machine. For demos and small installs.
-  localRunner: process.env.LOCAL_RUNNER !== 'false',
+  // Off unless asked for: a harness on this machine can run any command as the server's user.
+  localRunner: process.env.LOCAL_RUNNER === 'true',
+  // Repositories by local path or file:// (tests, demos). Otherwise only https:// and ssh:// remotes are cloned.
+  allowLocalRepos: process.env.ALLOW_LOCAL_REPOS === 'true',
   runnerScript: path.resolve(here, '../runner/helion-runner.mjs'),
 };

@@ -35,8 +35,11 @@ The server keeps every GitHub call (open PR, comment the goldfish review, merge 
 - A runner receives a push token for the repository and, for the builtin harness, the provider key. Only
   authenticated runners of the same project get jobs; tokens are redacted from logs. Self-hosted runners
   are trusted like a CI machine.
-- The local runner executes agent code on the Helion server. It is meant for demos and single-team installs;
-  turn it off with `LOCAL_RUNNER=false`.
+- The local runner executes agent code on the Helion server. It is meant for demos and single-team installs,
+  so it is off unless `LOCAL_RUNNER=true`. Harnesses never see Helion's own secrets (APP_SECRET, DATABASE_URL,
+  runner tokens), only their own logins. Custom clone URLs must be https/ssh remotes (local paths only with
+  `ALLOW_LOCAL_REPOS=true`).
+- Only pull requests a Helion builder opened are commented on and merged, and the merge pins the built commit.
 - GitHub merge happens when G3 is approved, so the human gate stays the only way code reaches main.
 - Harness CLIs and their logins live on the runner machine (e.g. `CLAUDE_CODE_OAUTH_TOKEN` from
   `claude setup-token`), never in Helion.

@@ -129,8 +129,9 @@ export const github = {
     return { external_id: String(pr.number), url: pr.html_url, title: pr.title, state: pr.state, meta: { branch: opts.branch } };
   },
   comment: (i: Integration & { token?: string }, n: string, body: string) => gh(i).post(`/repos/${gh(i).repo}/issues/${n}/comments`, { body }),
-  merge: (i: Integration & { token?: string }, n: string, title: string, method = 'squash') =>
-    gh(i).put(`/repos/${gh(i).repo}/pulls/${n}/merge`, { merge_method: method, commit_title: title }) as Promise<{ merged: boolean; sha: string; message: string }>,
+  /** With sha, GitHub refuses the merge if the branch moved since: only the reviewed commit is merged. */
+  merge: (i: Integration & { token?: string }, n: string, title: string, method = 'squash', sha?: string) =>
+    gh(i).put(`/repos/${gh(i).repo}/pulls/${n}/merge`, { merge_method: method, commit_title: title, ...(sha ? { sha } : {}) }) as Promise<{ merged: boolean; sha: string; message: string }>,
   /** Start a workflow_dispatch run (GitHub Actions runner). */
   dispatch: (i: Integration & { token?: string }, workflow: string, ref: string, inputs: Record<string, string>) =>
     gh(i).post(`/repos/${gh(i).repo}/actions/workflows/${encodeURIComponent(workflow)}/dispatches`, { ref, inputs }),
@@ -175,7 +176,7 @@ export async function upsertLink(projectId: string, workItemId: string | null, k
     values (${projectId}, ${workItemId}, ${kind}, ${r.external_id}, ${r.url}, ${r.title}, ${r.state}, ${sql.json((r.meta ?? {}) as never)}, ${sourceId})
     on conflict (project_id, coalesce(source_id, ${'00000000-0000-0000-0000-000000000000'}::uuid), kind, external_id) where kind in ('github_pr', 'github_issue', 'bitbucket_pr', 'bitbucket_issue')
     do update set work_item_id = coalesce(excluded.work_item_id, external_links.work_item_id),
-      url = excluded.url, title = excluded.title, state = excluded.state, meta = excluded.meta, updated_at = now()
+      url = excluded.url, title = excluded.title, state = excluded.state, meta = external_links.meta || excluded.meta, updated_at = now()
     returning *`;
   publish({ projectId, type: 'work_item.updated', id: l.work_item_id ?? undefined });
   return l;

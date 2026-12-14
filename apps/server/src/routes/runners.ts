@@ -15,7 +15,7 @@ import { publish } from '../hub.ts';
 import { githubAccount, github, describeSource, getSource } from '../integrations/index.ts';
 import { exportFiles } from '../export.ts';
 import { generate, modelFor, type ProviderRow } from '../agents/providers.ts';
-import { appendLog, cancel, claim, finish, HARNESS_INFO, listRunners, newRunnerToken, RUNNER_KINDS, runnerFromToken, workflowYaml } from '../runners/jobs.ts';
+import { failJobsOf, appendLog, cancel, claim, finish, HARNESS_INFO, listRunners, newRunnerToken, RUNNER_KINDS, runnerFromToken, workflowYaml } from '../runners/jobs.ts';
 import { serverUrl } from './docs.ts';
 
 const ONLINE_MS = 30_000;
@@ -64,12 +64,12 @@ export function runnerRoutes(app: FastifyInstance) {
   // ---- managing runners ----
   app.get('/api/projects/:key/runners', async (req) => {
     const pid = await projectIdFromKey((req.params as { key: string }).key);
-    await requireProject(req, pid);
+    const { member } = await requireProject(req, pid);
     const rows = await listRunners(pid);
     const now = Date.now();
     return {
       runners: rows.map((r) => ({
-        ...r, kind_label: RUNNER_KINDS[r.kind],
+        ...r, config: member.access === 'admin' ? r.config : {}, kind_label: RUNNER_KINDS[r.kind],
         // Polling runners are online when seen lately; dispatched ones start on demand.
         online: r.kind === 'github_actions' || r.kind === 'webhook' ? null : !!r.last_seen_at && now - new Date(r.last_seen_at).getTime() < ONLINE_MS,
       })),
@@ -88,9 +88,9 @@ export function runnerRoutes(app: FastifyInstance) {
 
   /** The token is shown once, with what to run or configure. */
   function setup(kind: string, url: string, token: string, cfg: Record<string, string>) {
-    if (kind === 'self_hosted') return { command: `curl -fsSL ${url}/runner.mjs -o helion-runner.mjs && node helion-runner.mjs --url ${url} --token ${token}` };
+    if (kind === 'self_hosted') return { command: `curl -fsSL ${url}/runner.mjs -o helion-runner.mjs\nexport HELION_URL=${url} HELION_RUNNER_TOKEN=${token}\nnode helion-runner.mjs` };
     if (kind === 'github_actions') return { workflow_path: `.github/workflows/${cfg.workflow || 'helion.yml'}`, workflow: workflowYaml(), secrets: { HELION_URL: url, HELION_RUNNER_TOKEN: token } };
-    return { webhook: `Helion POSTs {"job_id", "helion_url"} to ${cfg.url}. Your service then runs: node helion-runner.mjs --url ${url} --token ${token} --job <job_id>` };
+    return { webhook: `Helion POSTs {"job_id", "helion_url"} to ${cfg.url}. Your service then runs, with HELION_URL=${url} and HELION_RUNNER_TOKEN set: node helion-runner.mjs --job <job_id>` };
   }
 
   app.post('/api/projects/:key/runners', async (req) => {
@@ -125,8 +125,10 @@ export function runnerRoutes(app: FastifyInstance) {
     const { key, id } = req.params as { key: string; id: string };
     const pid = await projectIdFromKey(key);
     const { user } = await requireProject(req, pid, 'admin');
-    const [r] = await sql`delete from runners where id = ${id} and project_id = ${pid} returning name`;
-    if (!r) throw httpError(404, 'Runner not found');
+    const [own] = await sql`select 1 from runners where id = ${id} and project_id = ${pid}`;
+    if (!own) throw httpError(404, 'Runner not found');
+    await failJobsOf(id, 'The runner was removed');
+    const [r] = await sql`delete from runners where id = ${id} returning name`;
     await logActivity({ projectId: pid, userId: user.id, action: 'runner.removed', summary: `removed the runner "${r.name}"` });
     publish({ projectId: pid, type: 'project.updated' });
     return { ok: true };

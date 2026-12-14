@@ -281,7 +281,7 @@ async function execute(
     await sql`
       update agent_runs set status = 'succeeded', output = ${text}, verdict = ${verdict}, artifact_id = ${artifactId}, model = ${result.model},
         tokens_in = ${result.tokensIn ?? null}, tokens_out = ${result.tokensOut ?? null}, finished_at = now()
-      where id = ${runId}`;
+      where id = ${runId} and status = 'running'`;
     if (o.agent === 'goldfish' && o.w && o.modes.includes('verify')) await postReviewOnPR(o.w, text, verdict).catch(() => undefined);
     await logActivity({
       projectId: o.projectId, workItemId: o.w?.id, agent: o.agent, action: 'run.succeeded',

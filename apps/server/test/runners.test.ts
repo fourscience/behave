@@ -12,6 +12,7 @@ import { sql, migrate } from '../src/db.ts';
 import { seedBuiltins } from '../src/library.ts';
 import { buildApp } from '../src/app.ts';
 import { startLocalRunner, stopLocalRunner } from '../src/runners/jobs.ts';
+import { harnessEnv } from '../runner/helion-runner.mjs';
 
 let app: FastifyInstance;
 let base = '';
@@ -34,7 +35,7 @@ const waitFor = async (fn: () => Promise<boolean>, ms = 15000) => {
 };
 
 // A fake GitHub: just the calls Helion makes around a pull request and a new repository.
-const gh = { llm: [] as string[], prs: [] as { number: number; head: string; title: string; state: string; merged?: boolean }[], comments: [] as string[], created: [] as string[], commits: [] as string[] };
+const gh = { merges: [] as (string | undefined)[], llm: [] as string[], prs: [] as { number: number; head: string; title: string; state: string; merged?: boolean }[], comments: [] as string[], created: [] as string[], commits: [] as string[] };
 const fake = http.createServer((req, res) => {
   let body = '';
   req.on('data', (c) => (body += c));
@@ -70,7 +71,7 @@ const fake = http.createServer((req, res) => {
       if (req.headers.accept?.includes('diff')) { res.writeHead(200, { 'content-type': 'text/plain' }); return res.end(execFileSync('git', ['--git-dir', bare, 'diff', 'main', p.head]).toString()); }
       return send(200, { number: p.number, html_url: `https://github.example/acme/app/pull/${p.number}`, title: p.title, state: p.state, merged: !!p.merged, head: { ref: p.head } });
     }
-    if (pr?.[2] && req.method === 'PUT') { const p = gh.prs[Number(pr[1]) - 1]; p.state = 'closed'; p.merged = true; return send(200, { merged: true, sha: 'abc123', message: 'merged' }); }
+    if (pr?.[2] && req.method === 'PUT') { gh.merges.push(j.sha); const p = gh.prs[Number(pr[1]) - 1]; p.state = 'closed'; p.merged = true; return send(200, { merged: true, sha: 'abc123', message: 'merged' }); }
     if (req.method === 'POST' && /^\/issues\/\d+\/comments$/.test(rest)) { gh.comments.push(j.body); return send(201, { id: 1 }); }
     // Initial commit of a new repository (git data API).
     if (req.method === 'GET' && rest.startsWith('/git/ref/heads/')) return send(200, { object: { sha: 'base' } });
@@ -182,6 +183,8 @@ describe('harnesses and runners', () => {
     expect(ok.body.status).toBe('approved');
     expect(ok.body.merge).toMatchObject({ merged: true, pr: '1' });
     expect(gh.prs[0].merged).toBe(true);
+    // Merged at exactly the commit the builder pushed and the goldfish reviewed.
+    expect(gh.merges).toEqual([execFileSync('git', ['--git-dir', bare, 'rev-parse', r.job.branch]).toString().trim()]);
     const d = (await call('dev', 'GET', `/api/work-items/${itemId}`)).body;
     expect(d.links.find((l: { kind: string }) => l.kind === 'github_pr').state).toBe('merged');
   });
@@ -200,10 +203,31 @@ describe('harnesses and runners', () => {
     expect(execFileSync('git', ['--git-dir', bare, 'show', `${r.job.branch}:src/greet.js`]).toString()).toContain('Hello');
   });
 
+  it('refuses clone URLs that could inject git options, and hides server secrets from harnesses', async () => {
+    await call('dev', 'POST', '/api/projects/DEMO/sources', { kind: 'github', name: 'evil', purposes: ['work'], config: { owner: 'acme', repo: 'x', clone_url: '--upload-pack=touch pwned;' }, secret: 't' });
+    const w = (await call('dev', 'POST', '/api/projects/DEMO/work-items', { title: 'Evil', flow_key: 'flow-lite' })).body;
+    const r = await call('dev', 'POST', `/api/work-items/${w.id}/runs`, { stepId: 'build', harness: 'builtin', source: 'evil' });
+    expect(r.status).toBe(400);
+    expect(r.body.error).toMatch(/clone_url must start with/);
+    const env = harnessEnv({ APP_SECRET: 's', DATABASE_URL: 'd', HELION_RUNNER_TOKEN: 'hlr_x', HELION_URL: 'u', CLAUDE_CODE_OAUTH_TOKEN: 'c', PATH: '/bin', HELION_HARNESS_CMD: 'aider' });
+    expect(Object.keys(env).sort()).toEqual(['CLAUDE_CODE_OAUTH_TOKEN', 'HELION_HARNESS_CMD', 'PATH']);
+  });
+
+  it('a pull request linked by hand is never merged or commented on by Helion', async () => {
+    const w = (await call('dev', 'POST', '/api/projects/DEMO/work-items', { title: 'Manual PR', flow_key: 'flow-lite' })).body;
+    gh.prs.push({ number: gh.prs.length + 1, head: 'someone/branch', title: 'by hand', state: 'open' });
+    const n = String(gh.prs.length);
+    expect((await call('dev', 'POST', `/api/work-items/${w.id}/links`, { kind: 'github_pr', ref: n, source: 'app' })).status).toBe(200);
+    const ok = await call('dev', 'POST', `/api/work-items/${w.id}/gates/g3`, { role: 'dev', decision: 'approve', override_reason: 'test' });
+    expect(ok.body.status).toBe('approved');
+    expect(ok.body.merge).toBeUndefined();
+    expect(gh.prs[Number(n) - 1].merged).toBeUndefined();
+  });
+
   it('self-hosted runners authenticate with their own token and only get their own jobs', async () => {
     const add = await call('dev', 'POST', '/api/projects/DEMO/runners', { name: 'laptop', kind: 'self_hosted' });
     expect(add.body.token).toMatch(/^hlr_/);
-    expect(add.body.setup.command).toContain('runner.mjs');
+    expect(add.body.setup.command).toContain('HELION_RUNNER_TOKEN=hlr_');
     const auth = { authorization: `Bearer ${add.body.token}` };
     expect((await call('x', 'POST', '/api/runner/claim', {}, { authorization: 'Bearer hlr_wrong' })).status).toBe(401);
     expect((await call('x', 'POST', '/api/runner/hello', { harnesses: ['codex', 'bogus'] }, auth)).body.runner.name).toBe('laptop');

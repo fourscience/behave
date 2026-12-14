@@ -27,7 +27,7 @@ services:
       OPEN_SIGNUP: ${OPEN_SIGNUP:-true}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
-      # The server's own runner runs builder harnesses in this container (demo). Their logins:
+      # The server's own runner runs builder harnesses in this container (demo; set false on shared installs). Their logins:
       LOCAL_RUNNER: ${LOCAL_RUNNER:-true}
       CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN:-}
       COPILOT_GITHUB_TOKEN: ${COPILOT_GITHUB_TOKEN:-}

@@ -41,6 +41,7 @@ export function RepoSetup() {
             <input className="input" placeholder="Owner (empty: your user, or an org)" value={f.owner} onChange={(e) => setF({ ...f, owner: e.target.value })} />
             <button className="btn btn-primary" disabled={connect.isPending}>Connect</button>
           </div>
+          <p className="text-xs text-stone-500">The token also becomes each new repository's push token, which runners receive. Beyond a demo, swap it for a token scoped to that repository (Sources, Edit).</p>
           <ErrorText error={connect.error} />
         </form>
       ) : (

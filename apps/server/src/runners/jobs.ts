@@ -70,7 +70,18 @@ async function repoFor(w: WorkItem, source?: string): Promise<Source> {
   return getSource(w.project_id, repo.id);
 }
 
-const cloneUrl = (s: Source) => s.config.clone_url || `${(s.config.api_url || 'https://api.github.com').replace(/\/api\/v3\/?$/, '').replace('://api.github.com', '://github.com')}/${s.config.owner}/${s.config.repo}.git`;
+/** Where to clone from. A custom clone_url must be a real remote (or a local path, when the server allows it). */
+function cloneUrl(s: Source) {
+  const custom = s.config.clone_url?.trim();
+  if (custom) {
+    const remote = /^(https:\/\/|ssh:\/\/|git@[\w.-]+:)/.test(custom);
+    const local = /^(file:\/\/|\/)/.test(custom) && config.allowLocalRepos;
+    if (!remote && !local) throw httpError(400, `Source ${s.name}: clone_url must start with https://, ssh:// or git@`);
+    return custom;
+  }
+  return defaultCloneUrl(s);
+}
+const defaultCloneUrl = (s: Source) => `${(s.config.api_url || 'https://api.github.com').replace(/\/api\/v3\/?$/, '').replace('://api.github.com', '://github.com')}/${s.config.owner}/${s.config.repo}.git`;
 
 export type JobSpec = {
   projectId: string; w: WorkItem; userId: string; harness: string; runnerId?: string; source?: string;
@@ -85,6 +96,7 @@ export async function enqueueJob(j: JobSpec) {
   if (runner.harnesses.length && !runner.harnesses.includes(j.harness))
     throw httpError(400, `Runner "${runner.name}" cannot run ${HARNESS_INFO[j.harness].label} (it has ${runner.harnesses.join(', ')}). Needs ${HARNESS_INFO[j.harness].needs}.`);
   const repo = await repoFor(j.w, j.source);
+  cloneUrl(repo); // refuse a bad clone_url now, not on the runner
   const [p] = await sql<{ key: string }[]>`select key from projects where id = ${j.projectId}`;
   const ref = `${p.key}-${j.w.number}`;
   const branch = `helion/${ref.toLowerCase()}-${slugify(j.w.title).slice(0, 32)}`;
@@ -106,7 +118,7 @@ export async function enqueueJob(j: JobSpec) {
   await dispatch(runner, run.id, j.projectId).catch(async (e) => {
     await fail(run.id, j.projectId, j.w, `Could not start ${runner.name}: ${(e as Error).message}`);
   });
-  return run;
+  return (await sql`select * from agent_runs where id = ${run.id}`)[0];
 }
 
 /** Runners that do not poll are woken up: GitHub Actions by workflow_dispatch, others by a webhook. */
@@ -118,7 +130,7 @@ async function dispatch(runner: Runner, runId: string, projectId: string) {
   } else if (runner.kind === 'webhook') {
     const res = await fetch(runner.config.url, {
       method: 'POST', headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ job_id: runId, helion_url: process.env.PUBLIC_API_URL ?? config.publicUrl }),
+      body: JSON.stringify({ job_id: runId, helion_url: process.env.PUBLIC_API_URL || config.publicUrl }),
     });
     if (!res.ok) throw new Error(`webhook answered ${res.status}`);
   }
@@ -139,15 +151,25 @@ export async function claim(runner: Runner, jobId?: string) {
     returning *`;
   if (!run) return null;
   publish({ projectId: run.project_id, type: 'run.updated', id: run.id, workItemId: run.work_item_id });
+  try {
+    return await jobPayload(runner, run);
+  } catch (e) {
+    await fail(run.id, run.project_id, null, `Could not hand the job to ${runner.name}: ${(e as Error).message}`);
+    return null;
+  }
+}
+
+async function jobPayload(runner: Runner, run: Record<string, any>) {
   const repo = await getSource(run.project_id, run.job.repo.source);
   let provider: Record<string, unknown> | undefined;
   if (run.harness === 'builtin' && run.provider_id) {
     const [p] = await sql<ProviderRow[]>`select * from ai_providers where id = ${run.provider_id}`;
-    if (p) provider = { kind: p.kind, base_url: p.base_url, model: run.model, api_key: decrypt(p.api_key_enc) ?? (p.kind === 'anthropic' ? config.anthropicApiKey : p.kind === 'openai' ? config.openaiApiKey : undefined) };
+    // The server's own fallback keys never leave the server: only its local runner may use them.
+    const fallback = runner.kind !== 'local' ? undefined : p?.kind === 'anthropic' ? config.anthropicApiKey : p?.kind === 'openai' ? config.openaiApiKey : undefined;
+    if (p) provider = { kind: p.kind, base_url: p.base_url, model: run.model, api_key: decrypt(p.api_key_enc) ?? fallback };
   }
   return {
     id: run.id, harness: run.harness, branch: run.job.branch, title: run.job.title, commit_message: run.job.commit_message, prompt: run.job.prompt,
-    model: run.harness === 'builtin' ? undefined : run.job.model ?? undefined,
     repo: { name: run.job.repo.name, clone_url: cloneUrl(repo), base_branch: run.job.repo.base_branch, push_token: repo.token },
     provider,
   };
@@ -182,7 +204,7 @@ export async function finish(runner: Runner, runId: string, body: { ok: boolean;
     branch: run.job.branch, title: run.job.title,
     body: `${body.summary?.trim() || 'Built by Helion.'}\n\n---\nBuilt by the Helion builder (${run.provider_label}). The goldfish reviews this diff in Helion; it is merged when G3 is approved.`,
   }).catch((e) => { warnings.push(`Could not open the pull request: ${(e as Error).message}`); return null; });
-  const link = pr ? await upsertLink(run.project_id, w.id, 'github_pr', pr, s.id) : null;
+  const link = pr ? await upsertLink(run.project_id, w.id, 'github_pr', { ...pr, meta: { ...pr.meta, helion: true, head: body.commit } }, s.id) : null;
 
   // build.md: one section per iteration, newest last, so the next builder and the reviewers see the history.
   const a = await getOrCreateArtifact(run.project_id, w.id, run.job.target || 'build.md', null);
@@ -219,6 +241,23 @@ export async function cancel(runId: string, projectId: string) {
   return { ok: !!r };
 }
 
+/** Jobs nobody will finish: never picked up (a dispatched workflow that died before claiming), or a runner gone quiet. */
+export async function reapStale() {
+  const rows = await sql`
+    update agent_runs set status = 'failed', finished_at = now(),
+      error = case when status = 'queued' then 'No runner picked this job up within 30 minutes' else 'The runner stopped reporting (2 hours without finishing)' end
+    where harness is not null and ((status = 'queued' and created_at < now() - interval '30 minutes') or (status = 'running' and claimed_at < now() - interval '2 hours'))
+    returning id, project_id, work_item_id`;
+  for (const r of rows) publish({ projectId: r.project_id, type: 'run.updated', id: r.id, workItemId: r.work_item_id });
+  return rows.length;
+}
+
+/** A runner that goes away takes its unfinished jobs with it, so they do not wait forever. */
+export async function failJobsOf(runnerId: string, why: string) {
+  const rows = await sql`update agent_runs set status = 'failed', finished_at = now(), error = ${why} where runner_id = ${runnerId} and status in ('queued', 'running') returning id, project_id, work_item_id`;
+  for (const r of rows) publish({ projectId: r.project_id, type: 'run.updated', id: r.id, workItemId: r.work_item_id });
+}
+
 // ---------- the server's own runner ----------
 
 let localStop: AbortController | undefined;
@@ -231,6 +270,8 @@ export async function startLocalRunner(url: string, opts: { pollMs?: number; har
   await sql`
     insert into runners (project_id, name, kind, token_hash, harnesses) values (null, 'This server', 'local', ${sha256(token)}, ${harnesses})
     on conflict (kind) where kind = 'local' do update set token_hash = excluded.token_hash, harnesses = excluded.harnesses`;
+  const [local] = await sql`select id from runners where kind = 'local'`;
+  await failJobsOf(local.id, 'The server restarted while this job ran');
   localStop?.abort();
   localStop = new AbortController();
   void startRunner({ url, token, harnesses, pollMs: opts.pollMs, signal: localStop.signal, log: () => undefined }).catch((e) => console.error('local runner stopped:', (e as Error).message));
@@ -280,7 +321,8 @@ jobs:
 // ---------- the pull request around a work item ----------
 
 async function linkedPR(w: WorkItem) {
-  const [l] = await sql`select * from external_links where work_item_id = ${w.id} and kind = 'github_pr' and source_id is not null order by updated_at desc limit 1`;
+  // Only pull requests a Helion builder opened: a PR someone linked by hand is never commented on or merged.
+  const [l] = await sql`select * from external_links where work_item_id = ${w.id} and kind = 'github_pr' and source_id is not null and (meta->>'helion')::boolean order by updated_at desc limit 1`;
   return l ? { link: l, source: await getSource(w.project_id, l.source_id) } : undefined;
 }
 
@@ -299,7 +341,7 @@ export async function mergeOnApproval(w: WorkItem, by: string) {
   const pr = await linkedPR(w);
   if (!pr || pr.link.state !== 'open') return undefined;
   try {
-    const r = await github.merge(pr.source, pr.link.external_id, `${p.key}-${w.number}: ${w.title} (#${pr.link.external_id})`, p.settings.merge_method || 'squash');
+    const r = await github.merge(pr.source, pr.link.external_id, `${p.key}-${w.number}: ${w.title} (#${pr.link.external_id})`, p.settings.merge_method || 'squash', pr.link.meta?.head);
     await upsertLink(w.project_id, w.id, 'github_pr', { external_id: pr.link.external_id, url: pr.link.url, title: pr.link.title, state: 'merged', meta: { ...pr.link.meta, merge_sha: r.sha } }, pr.source.id);
     await logActivity({ projectId: w.project_id, workItemId: w.id, action: 'github.merged', summary: `merged PR #${pr.link.external_id} after G3 was approved by ${by}` });
     return { merged: true, pr: pr.link.external_id };

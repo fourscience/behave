@@ -187,7 +187,7 @@ The builder can do the build step itself ([ADR 0002](docs/adr/0002-harnesses-and
 
 | Runner: where it runs | How |
 |---|---|
-| This server | On by default (`LOCAL_RUNNER=false` turns it off). It finds the CLIs on its `PATH`. For demos and small installs. |
+| This server | `LOCAL_RUNNER=true` (on in `docker-compose.yml` and `.env.example`, off otherwise). It finds the CLIs on its `PATH`. For demos and one trusted team: every project on the server can use it, and a harness can run any command as the server's user (Helion's own secrets are hidden from it, the harness logins are not). |
 | Self-hosted | **Settings → Runners → Add runner** gives a token and one command: `curl …/runner.mjs -o helion-runner.mjs && node helion-runner.mjs --url … --token hlr_…`. Any machine with Node 20+ and git that can reach Helion: your laptop (with your subscriptions), a VM, a cloud box. |
 | GitHub Actions | Helion dispatches `.github/workflows/helion.yml` per job (repositories Helion creates already have it). Add `HELION_URL`, `HELION_RUNNER_TOKEN` and your harness logins as repository secrets. Needs a public Helion URL. |
 | Webhook | Helion POSTs `{job_id, helion_url}` to your managed runner service, which runs the same `helion-runner.mjs --job <id>`. |
@@ -199,15 +199,15 @@ pushes and streams its log into the run card. Helion then:
 1. opens the pull request (or reuses it on the next iteration) and links it to the item,
 2. appends the iteration to `build.md` and completes the build step,
 3. posts the goldfish's verify report on the pull request,
-4. merges the pull request when **G3 is approved** (**Settings → When G3 is approved** turns this off). A G3 rejection sends it back to build; the next build pushes to the same PR.
+4. merges the pull request when **G3 is approved**, only at the commit that was built and reviewed (GitHub refuses if the branch moved since), and only pull requests Helion opened; PRs linked by hand are never commented on or merged (**Settings → When G3 is approved** turns this off). A G3 rejection sends it back to build; the next build pushes to the same PR.
 
-**Repositories created by Helion.** Under **Sources**, connect a GitHub account (a token with repo and workflow scope),
+**Repositories created by Helion.** Under **Sources**, connect a GitHub account (a token with repo and workflow scope; it also becomes each new repository's push token, so runners see it: for anything beyond a demo, edit the source afterwards to a fine-grained token for that one repository),
 **Propose repositories** (the elephant reads the project description; the mock proposes one), edit the list and
 **Create**. Each one is created on GitHub, connected as a work source, and gets the way of working
 (AGENTS.md, CLAUDE.md, skills, agents, the builder workflow) in its first commit.
 
 ### Demo: from an empty project to a merged pull request
-1. `docker compose up --build` (add `HARNESSES="@anthropic-ai/claude-code"` and `CLAUDE_CODE_OAUTH_TOKEN` to build with Claude Code), or `pnpm dev` with `claude` on your PATH.
+1. `docker compose up --build` (add `HARNESSES="@anthropic-ai/claude-code"` and `CLAUDE_CODE_OAUTH_TOKEN` to build with Claude Code), or `pnpm dev` with `claude` on your PATH and `LOCAL_RUNNER=true` in `.env`.
 2. Sign up, **New project** with a one-line description.
 3. **Sources → Repositories created by Helion**: connect GitHub, Propose, Create.
 4. **Settings → AI providers**: add OpenRouter or Anthropic for real drafts and reviews (a different model for the goldfish). Optional: **Runners → Default harness** Claude Code.
@@ -246,7 +246,8 @@ pnpm build       # builds the SPA into apps/server/public; `pnpm start` serves b
 - The web bundle is a single 1.3 MB chunk (HEL-2).
 - Runners work in a temporary checkout, not a container: a harness can run any command the runner's user can. Use a dedicated machine or user for self-hosted runners, and `LOCAL_RUNNER=false` where the server must stay clean.
 - Builds go to GitHub repositories only; Bitbucket sources can still be read and reviewed, not built in.
-- A runner runs one job at a time; start more runners for parallel slices.
+- A runner runs one job at a time; start more runners for parallel slices. Jobs nobody picks up in 30 minutes, or that run over 2 hours, are marked failed.
+- A self-hosted, Actions or webhook runner receives the repository's push token and, for the builtin harness, the provider key. Treat it like a CI machine.
 
 ## Continuing this project in Helion
 Run `pnpm seed:demo`, sign in as `po@helion.local`, and pick up the work items in the **Helion**
