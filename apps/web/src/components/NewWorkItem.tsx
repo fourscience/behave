@@ -6,7 +6,7 @@ import { useFlows } from '../lib/flows.ts';
 import { useProjectKey } from '../lib/hooks.ts';
 import { ErrorText, Modal } from './ui.tsx';
 import { useItems } from '../pages/Board.tsx';
-import { childLevel, hasFlow, LEVEL_ORDER, LEVEL_STYLE } from '../lib/hierarchy.ts';
+import { canFlow, childLevel, DEFAULT_FLOW, LEVEL_ORDER, LEVEL_STYLE } from '../lib/hierarchy.ts';
 import { useMeta } from '../lib/hooks.ts';
 import type { LevelKey } from '../lib/types.ts';
 
@@ -28,10 +28,16 @@ export function NewWorkItem({ onClose, parentId: initialParent, defaultFlow, lev
   const initialParentLevel = items.data?.find((w) => w.id === initialParent)?.level;
   const [parentId, setParentId] = useState(initialParent ?? '');
   const [level, setLevel] = useState<LevelKey>(initialLevel ?? (initialParentLevel ? childLevel(initialParentLevel) : 'day'));
-  const [f, setF] = useState({ title: '', summary: '', flow_key: defaultFlow ?? (level === 'day' ? 'flow-feature' : 'flow-lite') });
+  const [f, setF] = useState({ title: '', summary: '', flow_key: defaultFlow ?? DEFAULT_FLOW[level] });
+  const pickLevel = (l: LevelKey) => { setLevel(l); setF((x) => ({ ...x, flow_key: DEFAULT_FLOW[l] })); };
+  // Horizons and arcs have their own flows (or roll up); days and slices pick from the delivery flows.
+  const container = level === 'horizon' || level === 'arc';
+  const choices = container
+    ? [...flows.filter((fl) => fl.key === DEFAULT_FLOW[level]), { key: 'none', name: 'No flow: roll up', when: 'Moves with the work under it, as far along as the least advanced piece.', steps: [] as typeof flows[number]['steps'], tier: 'lite' }]
+    : flows.filter((fl) => fl.key !== 'flow-horizon' && fl.key !== 'flow-arc');
   const parents = (items.data ?? []).filter((w) => w.status !== 'done' && LEVEL_ORDER.indexOf(w.level) < LEVEL_ORDER.indexOf(level) && w.level !== 'spark');
   const create = useMutation({
-    mutationFn: () => api(`/api/projects/${key}/work-items`, { body: { ...f, flow_key: hasFlow(level) ? f.flow_key : 'none', level, parent_id: parentId || undefined } }),
+    mutationFn: () => api(`/api/projects/${key}/work-items`, { body: { ...f, flow_key: canFlow(level) ? f.flow_key : 'none', level, parent_id: parentId || undefined } }),
     onSuccess: (w) => { onClose(); nav(`/p/${key}/w/${w.number}`); },
   });
   return (
@@ -44,7 +50,7 @@ export function NewWorkItem({ onClose, parentId: initialParent, defaultFlow, lev
               const L = LEVEL_STYLE[l];
               const blurb = meta.data?.levels?.find((x) => x.key === l)?.blurb;
               return (
-                <button type="button" key={l} title={blurb} onClick={() => { setLevel(l); if (parentId && LEVEL_ORDER.indexOf(items.data?.find((w) => w.id === parentId)?.level ?? 'horizon') >= LEVEL_ORDER.indexOf(l)) setParentId(''); }}
+                <button type="button" key={l} title={blurb} onClick={() => { pickLevel(l); if (parentId && LEVEL_ORDER.indexOf(items.data?.find((w) => w.id === parentId)?.level ?? 'horizon') >= LEVEL_ORDER.indexOf(l)) setParentId(''); }}
                   className={`flex flex-col items-center gap-0.5 rounded-md border p-2 text-xs ${level === l ? 'border-stone-900 ring-1 ring-stone-900' : 'border-stone-200 hover:border-stone-400'}`}>
                   <L.icon size={16} />{L.label}
                 </button>
@@ -64,16 +70,16 @@ export function NewWorkItem({ onClose, parentId: initialParent, defaultFlow, lev
         )}
         <div><label className="label" htmlFor="wt">Title</label><input id="wt" className="input" autoFocus required value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} placeholder="An idea, a bug, a change…" /></div>
         <div><label className="label" htmlFor="ws">Summary</label><textarea id="ws" className="input" rows={3} value={f.summary} onChange={(e) => setF({ ...f, summary: e.target.value })} placeholder="What problem, for whom? What happened?" /></div>
-        {hasFlow(level) && <div>
+        {canFlow(level) && <div>
           <label className="label">Flow (process cost follows risk)</label>
-          <div className="mb-2 rounded-md bg-stone-50 p-2 text-xs text-stone-600">
+          {!container && <div className="mb-2 rounded-md bg-stone-50 p-2 text-xs text-stone-600">
             {QUESTIONS.map((q) => (
               <button type="button" key={q.flow} className="mr-1 mb-1 rounded-full border border-stone-200 bg-white px-2 py-0.5 hover:border-stone-400" onClick={() => setF({ ...f, flow_key: q.flow })}>{q.q}</button>
             ))}
             <span className="ml-1">Otherwise: Lite.</span>
-          </div>
+          </div>}
           <div className="grid gap-2 sm:grid-cols-2">
-            {flows.map((fl) => (
+            {choices.map((fl) => (
               <label key={fl.key} className={`cursor-pointer rounded-md border p-2.5 text-sm ${f.flow_key === fl.key ? 'border-stone-900 ring-1 ring-stone-900' : 'border-stone-200 hover:border-stone-400'}`}>
                 <input type="radio" className="sr-only" name="flow" checked={f.flow_key === fl.key} onChange={() => setF({ ...f, flow_key: fl.key })} />
                 <div className="flex items-center justify-between font-medium">{fl.name}<span className="text-[11px] font-normal text-stone-500">{fl.steps.filter((s) => s.kind === 'gate').length} gates · {fl.steps.length} steps</span></div>

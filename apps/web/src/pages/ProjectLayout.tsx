@@ -4,7 +4,7 @@ import { LayoutDashboard, KanbanSquare, FileText, ShieldCheck, Bot, Library, Plu
 import { useProject, usePresence } from '../lib/hooks.ts';
 import { rt } from '../lib/realtime.ts';
 import { TopBar } from '../components/TopBar.tsx';
-import { Avatar, ErrorText, Spinner } from '../components/ui.tsx';
+import { Avatar, ErrorText, RolesProvider, roleDef, Spinner } from '../components/ui.tsx';
 import { OverviewPage } from './Overview.tsx';
 import { BoardPage } from './Board.tsx';
 import { WorkItemPage } from './WorkItem.tsx';
@@ -26,7 +26,7 @@ const NAV = [
   { to: 'reviews', label: 'Reviews & gates', icon: ShieldCheck },
   { to: 'agents', label: 'Agents', icon: Bot },
   { to: 'library', label: 'Library', icon: Library },
-  { to: 'integrations', label: 'Integrations', icon: Plug },
+  { to: 'sources', label: 'Sources', icon: Plug },
   { to: 'members', label: 'People & roles', icon: Users },
   { to: 'activity', label: 'Activity log', icon: Activity },
   { to: 'settings', label: 'Settings', icon: Settings },
@@ -51,6 +51,7 @@ export function ProjectLayout() {
   if (!p) return <div className="grid h-full place-items-center"><Spinner size={24} /></div>;
   const people = [...new Map(presence.map((u) => [u.userId, u])).values()];
   return (
+    <RolesProvider value={p.roles ?? []}>
     <div className="flex h-full flex-col">
       <TopBar>
         <span className="rounded bg-stone-900 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-white">{p.key}</span>
@@ -68,7 +69,7 @@ export function ProjectLayout() {
             </NavLink>
           ))}
           <div className="mt-auto rounded-md bg-stone-50 p-2 text-[11px] leading-snug text-stone-500">
-            You: <b>{p.me.access}</b>{p.me.roles.length ? ` · ${p.me.roles.map((r) => r.toUpperCase()).join(', ')}` : ''}
+            You: <b>{p.me.access}</b>{p.me.roles.length ? ` · ${p.me.roles.map((r) => roleDef(p.roles, r).label).join(', ')}` : ''}
           </div>
         </nav>
         <main className="min-w-0 flex-1 overflow-auto">
@@ -82,6 +83,7 @@ export function ProjectLayout() {
             <Route path="reviews" element={<ReviewsPage />} />
             <Route path="agents" element={<AgentsPage />} />
             <Route path="library" element={<LibraryPage />} />
+            <Route path="sources" element={<IntegrationsPage />} />
             <Route path="integrations" element={<IntegrationsPage />} />
             <Route path="members" element={<MembersPage />} />
             <Route path="activity" element={<ActivityPage />} />
@@ -91,5 +93,6 @@ export function ProjectLayout() {
         </main>
       </div>
     </div>
+    </RolesProvider>
   );
 }

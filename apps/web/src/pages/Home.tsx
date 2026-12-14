@@ -6,7 +6,7 @@ import { api } from '../lib/api.ts';
 import { queryClient } from '../lib/query.ts';
 import { useMeta } from '../lib/hooks.ts';
 import { TopBar } from '../components/TopBar.tsx';
-import { Empty, ErrorText, Modal, PageHeader, RoleChip, StageBadge, ROLE_NAME, timeAgo, VerdictBadge } from '../components/ui.tsx';
+import { Empty, ErrorText, Modal, PageHeader, RoleChip, StageBadge, timeAgo, VerdictBadge } from '../components/ui.tsx';
 import type { Role } from '../lib/types.ts';
 
 export function HomePage() {
@@ -33,7 +33,7 @@ export function HomePage() {
                   <h3 className="mt-2 font-semibold">{p.name}</h3>
                   <p className="line-clamp-2 text-sm text-stone-500">{p.description || 'No description'}</p>
                   <div className="mt-3 flex items-center gap-1">
-                    {(p.roles ?? []).map((r: Role) => <RoleChip key={r} role={r} />)}
+                    {(p.roles ?? []).map((r: Role) => <RoleChip key={r} role={r} defs={p.role_defs} />)}
                     <span className="ml-auto text-xs text-stone-500">{p.active_items} active</span>
                   </div>
                 </Link>
@@ -48,7 +48,7 @@ export function HomePage() {
                 <Link key={g.work_item_id + g.step_id} to={`/p/${g.project_key}/w/${g.number}?step=${g.step_id}`} className="block p-3 hover:bg-stone-50">
                   <div className="text-sm font-medium">{g.title_step}</div>
                   <div className="text-xs text-stone-500">{g.project_key}-{g.number} · {g.title}</div>
-                  <div className="mt-1 flex gap-1">{g.my_roles.map((r: Role) => <RoleChip key={r} role={r} />)}</div>
+                  <div className="mt-1 flex gap-1">{g.my_roles.map((r: Role) => <RoleChip key={r} role={r} defs={projects.data?.find((p) => p.key === g.project_key)?.role_defs} />)}</div>
                 </Link>
               ))}
             </div>
@@ -99,13 +99,14 @@ function CreateProject({ onClose }: { onClose: () => void }) {
         <div>
           <label className="label">Your roles in this project</label>
           <div className="flex flex-wrap gap-2">
-            {meta.data?.roles.map((r) => (
+            {meta.data?.rolePreset.map(({ key: r, name }) => (
               <label key={r} className="flex items-center gap-1 text-sm">
                 <input type="checkbox" checked={f.roles.includes(r)} onChange={(e) => setF({ ...f, roles: e.target.checked ? [...f.roles, r] : f.roles.filter((x) => x !== r) })} />
-                {ROLE_NAME[r]}
+                {name}
               </label>
             ))}
           </div>
+          <p className="mt-1 text-xs text-stone-500">The project starts with these suggested roles. Rename, add or remove them later under People &amp; roles.</p>
         </div>
         <p className="text-xs text-stone-500">The project starts with the built-in skills, agents and flows, an offline mock AI provider and the toolkit glossary. Customize any of it later.</p>
         <ErrorText error={create.error} />

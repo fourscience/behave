@@ -9,7 +9,7 @@ import { useFlows } from '../lib/flows.ts';
 import { Avatar, PHASE_STYLE, ErrorText } from '../components/ui.tsx';
 import { IterateModal } from '../components/Iterate.tsx';
 import { LevelChip } from '../components/Level.tsx';
-import { buildTree, chain, hasFlow, LEVEL_ORDER, LEVEL_STYLE } from '../lib/hierarchy.ts';
+import { buildTree, chain, LEVEL_ORDER, LEVEL_STYLE } from '../lib/hierarchy.ts';
 import { NewWorkItem } from '../components/NewWorkItem.tsx';
 import type { LevelKey, WorkItemRow } from '../lib/types.ts';
 
@@ -93,7 +93,7 @@ export function BoardPage() {
                       className={`flex w-64 flex-col rounded-lg border-t-4 ${st.border} ${over === stage ? 'bg-stone-200/70' : 'bg-stone-100/70'} p-2`}>
                       <div className="mb-2 flex items-center justify-between px-1 text-xs font-semibold capitalize text-stone-600">{stage}<span className="text-stone-400">{col.length}</span></div>
                       <div className="flex min-h-12 flex-col gap-2 overflow-y-auto">
-                        {col.map((w) => <Card key={w.id} w={w} projectKey={key} flowName={byKey[w.flow_key]?.name ?? ''} draggable={canEdit && hasFlow(w.level)} why={chain(w, tree.byId).filter((a) => a.level === 'horizon' || a.level === 'arc').at(-1)} />)}
+                        {col.map((w) => <Card key={w.id} w={w} projectKey={key} flowName={byKey[w.flow_key]?.name ?? ''} draggable={canEdit && w.flow_key !== 'none'} why={chain(w, tree.byId).filter((a) => a.level === 'horizon' || a.level === 'arc').at(-1)} />)}
                       </div>
                     </div>
                   );

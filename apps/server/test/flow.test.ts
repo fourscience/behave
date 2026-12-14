@@ -1,10 +1,11 @@
 // End-to-end API test of the core loop: humans orchestrate, agents work, humans review.
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { sql, migrate } from '../src/db.ts';
 import { seedBuiltins } from '../src/library.ts';
 import { buildApp } from '../src/app.ts';
 import { parseSlices } from '../src/workitems.ts';
+import { confluenceToMarkdown } from '../src/integrations/index.ts';
 
 let app: FastifyInstance;
 const jar: Record<string, string> = {};
@@ -261,9 +262,9 @@ describe('behave core loop', () => {
 
   it('hierarchy: horizon > arc > day > slice > spark, rolled up bottom-up', async () => {
     const post = async (body: object) => (await call('po', 'POST', '/api/projects/BEH/work-items', body)).body;
-    const horizon = await post({ title: 'Teams trust what ships', level: 'horizon' });
+    const horizon = await post({ title: 'Teams trust what ships', level: 'horizon', flow_key: 'none' });
     expect(horizon).toMatchObject({ level: 'horizon', flow_key: 'none' });
-    const arc = await post({ title: 'Offline-first editing', parent_id: horizon.id });
+    const arc = await post({ title: 'Offline-first editing', parent_id: horizon.id, flow_key: 'none' });
     expect(arc.level).toBe('arc');
     const day = await post({ title: 'Queue edits while offline', flow_key: 'flow-feature', parent_id: arc.id });
     expect(day.level).toBe('day');
@@ -290,11 +291,131 @@ describe('behave core loop', () => {
     expect((await call('po', 'PATCH', `/api/work-items/${day.id}`, { parent_id: horizon.id })).status).toBe(200);
     h = (await call('po', 'GET', `/api/work-items/${horizon.id}`)).body;
     expect(h.children).toHaveLength(2);
-    // Containers have no board stage of their own.
+    // Roll-up containers have no board stage of their own.
     expect((await call('po', 'POST', `/api/work-items/${arc.id}/move`, { stage: 'build' })).status).toBe(400);
     // Agents get the why chain.
     const r = await call('po', 'POST', `/api/work-items/${slice.id}/runs`, { agent: 'elephant', target: 'notes.md' });
     await waitFor(async () => (await call('po', 'GET', `/api/runs/${r.body.id}`)).body.status !== 'running');
     expect((await call('po', 'GET', `/api/runs/${r.body.id}`)).body.status).toBe('succeeded');
+  });
+
+  it('roles: each project starts from the preset and defines its own', async () => {
+    const r = await call('po', 'GET', '/api/projects/BEH/roles');
+    expect(r.body.roles.map((x: { key: string }) => x.key)).toEqual(['po', 'pm', 'ba', 'ux', 'qa', 'dev']);
+    expect(r.body.usage.qa.flows.some((u: { title: string; as: string }) => u.title === 'G2 Ready' && u.as === 'signer')).toBe(true);
+    expect(r.body.suggestions.some((x: { key: string }) => x.key === 'sec')).toBe(true);
+
+    expect((await call('dev', 'POST', '/api/projects/BEH/roles', { key: 'sec', label: 'Sec', name: 'Security' })).status).toBe(403);
+    expect((await call('po', 'POST', '/api/projects/BEH/roles', { key: 'Bad Key', label: 'x', name: 'x' })).status).toBe(400);
+    expect((await call('po', 'POST', '/api/projects/BEH/roles', { key: 'sec', label: 'Sec', name: 'Security', color: 'rose' })).status).toBe(200);
+    expect((await call('po', 'POST', '/api/projects/BEH/roles', { key: 'sec', label: 'Sec', name: 'Security' })).status).toBe(409);
+    expect((await call('po', 'PATCH', '/api/projects/BEH/roles/po', { label: 'Owner', name: 'Product lead' })).body.label).toBe('Owner');
+
+    // Members, invites and flows may only use roles the project has.
+    const dev = (await call('dev', 'GET', '/api/auth/me')).body.user.id;
+    expect((await call('po', 'PUT', `/api/projects/BEH/members/${dev}`, { access: 'editor', roles: ['dev', 'wizard'] })).status).toBe(400);
+    expect((await call('po', 'PUT', `/api/projects/BEH/members/${dev}`, { access: 'editor', roles: ['dev', 'qa', 'sec'] })).status).toBe(200);
+    expect((await call('po', 'POST', '/api/projects/BEH/invites', { access: 'viewer', roles: ['wizard'] })).status).toBe(400);
+    const flow = (signer: string) => ({ content: JSON.stringify({ key: 'x', name: 'Security review', when: 'auth changes', steps: [{ id: 'sec', stage: 'release', title: 'Security sign-off', kind: 'gate', owners: [signer], gate: { key: 'sec', signers: [signer], evidence: [] } }] }) });
+    expect((await call('po', 'PUT', '/api/projects/BEH/library/flow/flow-security', flow('wizard'))).status).toBe(400);
+    expect((await call('po', 'PUT', '/api/projects/BEH/library/flow/flow-security', flow('sec'))).status).toBe(200);
+
+    // A role a flow still signs with cannot be removed; once free, it leaves members too.
+    expect((await call('po', 'DELETE', '/api/projects/BEH/roles/qa')).status).toBe(409);
+    expect((await call('po', 'DELETE', '/api/projects/BEH/roles/sec')).status).toBe(409);
+    expect((await call('po', 'DELETE', '/api/projects/BEH/library/flow/flow-security')).status).toBe(200);
+    expect((await call('po', 'DELETE', '/api/projects/BEH/roles/sec')).status).toBe(200);
+    const m = await call('po', 'GET', '/api/projects/BEH/members');
+    expect(m.body.members.find((x: { id: string }) => x.id === dev).roles).toEqual(['dev', 'qa']);
+    expect((await call('po', 'GET', '/api/projects/BEH')).body.roles.find((x: { key: string }) => x.key === 'po').label).toBe('Owner');
+  });
+
+  it('every level lives a sunrise-to-midnight: horizons and arcs run their own flows', async () => {
+    const post = async (body: object) => (await call('po', 'POST', '/api/projects/BEH/work-items', body)).body;
+    const h = await post({ title: 'Field teams work anywhere', level: 'horizon' });
+    expect(h).toMatchObject({ level: 'horizon', flow_key: 'flow-horizon', stage: 'discover' });
+    const d = (await call('po', 'GET', `/api/work-items/${h.id}`)).body;
+    expect(d.artifacts.some((a: { path: string }) => a.path === 'horizon.md')).toBe(true);
+    expect(d.flow.steps.map((x: { id: string }) => x.id)).toEqual(expect.arrayContaining(['g1', 'arcs', 'build', 'accept', 'g5']));
+    // The plan doc turns into children one level down, each with its own flow.
+    await call('po', 'POST', '/api/projects/BEH/artifacts', { path: 'arcs.md', work_item_id: h.id, content: '# Arcs\n\n## Offline sync\nQueue and replay.\n\n## Mobile app\nNative shell.\n' });
+    const made = await call('po', 'POST', `/api/work-items/${h.id}/slices`);
+    expect(made.body.created).toBe(2);
+    const arcs = (await call('po', 'GET', `/api/work-items/${h.id}`)).body.children;
+    expect(arcs.map((c: { level: string; flow_key: string }) => [c.level, c.flow_key])).toEqual([['arc', 'flow-arc'], ['arc', 'flow-arc']]);
+    const arc = (await call('po', 'GET', `/api/work-items/${arcs[0].id}`)).body;
+    expect(arc.stage).toBe('shape');
+    expect(arc.artifacts.find((a: { path: string }) => a.path === 'arc.md')).toBeTruthy();
+    // A flowing arc moves on the board like any other item; sparks still never run a flow.
+    expect((await call('po', 'POST', `/api/work-items/${arc.id}/move`, { stage: 'specify' })).status).toBe(409);
+    expect((await post({ title: 'tiny', level: 'spark', parent_id: arc.id, flow_key: 'flow-lite' })).flow_key).toBe('none');
+  });
+
+  it('converts Confluence storage format to markdown', () => {
+    const md = confluenceToMarkdown('<h2>Rules</h2><p>Use <strong>UTC</strong>.</p><ac:structured-macro ac:name="code"><ac:plain-text-body><![CDATA[a < b]]></ac:plain-text-body></ac:structured-macro><table><tbody><tr><th>Field</th><th>Type</th></tr><tr><td>id</td><td>uuid</td></tr></tbody></table><ac:task-list><ac:task><ac:task-status>complete</ac:task-status><ac:task-body>Agree names</ac:task-body></ac:task></ac:task-list>');
+    expect(md).toContain('## Rules');
+    expect(md).toContain('**UTC**');
+    expect(md).toContain('```\na < b\n```');
+    expect(md).toMatch(/\| Field \| Type \|/);
+    expect(md).toContain('[x] Agree names');
+  });
+
+  it('sources: many repos and a wiki; references reach agents (not the goldfish) and import as docs', async () => {
+    const add = (body: object) => call('po', 'POST', '/api/projects/BEH/sources', body);
+    expect((await add({ kind: 'github', name: 'backend', purposes: ['context', 'work'], config: { owner: 'acme', repo: 'api' }, secret: 't' })).status).toBe(200);
+    expect((await add({ kind: 'github', name: 'frontend', purposes: ['work'], config: { owner: 'acme', repo: 'web' }, secret: 't' })).status).toBe(200);
+    expect((await add({ kind: 'github', name: 'backend', purposes: ['work'], config: { owner: 'acme', repo: 'x' } })).status).toBe(409);
+    expect((await add({ kind: 'confluence', name: 'Specs Wiki', purposes: ['context'], config: { base_url: 'https://acme.atlassian.net' } })).status).toBe(400);
+    const wiki = await add({ kind: 'confluence', name: 'specs', purposes: ['context'], notes: 'BA specs', config: { base_url: 'https://acme.atlassian.net/wiki', email: 'ba@acme.test', space_key: 'SPEC' }, secret: 't' });
+    expect(wiki.status).toBe(200);
+    expect((await call('dev', 'POST', '/api/projects/BEH/sources', { kind: 'github', name: 'mobile', purposes: ['work'], config: { owner: 'a', repo: 'b' } })).status).toBe(403);
+    // With two GitHub sources, a bare "github" is ambiguous.
+    const h = (await call('po', 'POST', '/api/projects/BEH/work-items', { title: 'Shared checkout', level: 'horizon', areas: ['backend', 'frontend'] })).body;
+    expect((await call('po', 'POST', `/api/work-items/${h.id}/links`, { kind: 'github_pr', ref: '1' })).status).toBe(400);
+    // Areas name work sources only, and children inherit them.
+    expect((await call('po', 'POST', '/api/projects/BEH/work-items', { title: 'x', areas: ['specs'] })).status).toBe(400);
+    const day = (await call('po', 'POST', '/api/projects/BEH/work-items', { title: 'Pay with saved card', flow_key: 'flow-feature', parent_id: h.id, level: 'day' })).body;
+    let d = (await call('po', 'GET', `/api/work-items/${day.id}`)).body;
+    expect(d.effective_areas).toEqual({ areas: ['backend', 'frontend'], from: `horizon #${h.number}` });
+
+    // A BA's Confluence page, attached to the horizon, is read by agents working on the day below it.
+    const page = { id: '123', title: 'Checkout rules', version: { number: 7 }, space: { key: 'SPEC' }, _links: { webui: '/spaces/SPEC/pages/123/Checkout+rules' },
+      body: { storage: { value: '<h2>Rules</h2><p>Cards are saved only with consent.</p>' } } };
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
+      expect(String(url)).toBe('https://acme.atlassian.net/wiki/rest/api/content/123?expand=body.storage,version,space');
+      return new Response(JSON.stringify(page), { status: 200 });
+    });
+    try {
+      const l = await call('po', 'POST', `/api/work-items/${h.id}/links`, { source: 'specs', ref: 'https://acme.atlassian.net/wiki/spaces/SPEC/pages/123/Checkout+rules' });
+      expect(l.status).toBe(200);
+      expect(l.body).toMatchObject({ kind: 'confluence_page', external_id: '123', title: 'Checkout rules', state: 'v7', in_context: true });
+      d = (await call('po', 'GET', `/api/work-items/${day.id}`)).body;
+      expect(d.inherited_refs.map((r: { title: string; origin: string }) => [r.title, r.origin])).toEqual([['Checkout rules', `horizon #${h.number}`]]);
+
+      const run = await call('po', 'POST', `/api/work-items/${day.id}/runs`, { stepId: 'frame' });
+      await waitFor(async () => (await call('po', 'GET', `/api/runs/${run.body.id}`)).body.status !== 'running');
+      const ctx = (await call('po', 'GET', `/api/runs/${run.body.id}`)).body.context;
+      expect(ctx.documents.map((x: { path: string }) => x.path)).toContain('ref/specs/checkout-rules.md');
+      const gf = await call('po', 'POST', `/api/work-items/${day.id}/runs`, { stepId: 'review-brief' });
+      await waitFor(async () => (await call('po', 'GET', `/api/runs/${gf.body.id}`)).body.status !== 'running');
+      const gctx = (await call('po', 'GET', `/api/runs/${gf.body.id}`)).body.context;
+      expect(gctx.documents.map((x: { path: string }) => x.path)).not.toContain('ref/specs/checkout-rules.md');
+      expect(gctx.excluded).toContain('ref/specs/checkout-rules.md');
+
+      // Attach to the day too and import it as the day's spec: now it is a Behave doc the goldfish may review.
+      const dl = await call('po', 'POST', `/api/work-items/${day.id}/links`, { source: 'specs', ref: '123' });
+      const imp = await call('po', 'POST', `/api/links/${dl.body.id}/import`, { path: 'spec.md' });
+      expect(imp.body.path).toBe('spec.md');
+      d = (await call('po', 'GET', `/api/work-items/${day.id}`)).body;
+      const spec = d.artifacts.find((a: { path: string; work_item_id: string }) => a.path === 'spec.md' && a.work_item_id === day.id);
+      const content = (await call('po', 'GET', `/api/artifacts/${spec.id}`)).body.content as string;
+      expect(content).toContain('Imported from https://acme.atlassian.net/wiki/spaces/SPEC/pages/123/Checkout+rules (v7)');
+      expect(content).toContain('## Rules');
+      expect(d.links.find((x: { id: string }) => x.id === dl.body.id).artifact_path).toBe('spec.md');
+      // Agents can be told to ignore a reference.
+      expect((await call('po', 'PATCH', `/api/links/${l.body.id}`, { in_context: false })).body.in_context).toBe(false);
+    } finally {
+      fetchSpy.mockRestore();
+    }
   });
 });

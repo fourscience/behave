@@ -4,11 +4,18 @@ import { logActivity } from '../activity.ts';
 import { httpError, membership, projectIdFromKey, requireProject, requireUser } from '../auth.ts';
 import { randomToken } from '../crypto.ts';
 import { sql } from '../db.ts';
-import { ROLES } from '../domain.ts';
+import { ROLE_COLORS, ROLE_KEY, ROLE_PRESET } from '../domain.ts';
 import { publish } from '../hub.ts';
 import { ensureProjectDocs } from '../artifacts.ts';
+import { assertRoles, listRoles, roleSuggestions, roleUsage, seedRoles } from '../roles.ts';
 
-const roleList = z.array(z.enum(ROLES)).default([]);
+const roleList = z.array(z.string()).default([]);
+const roleFields = z.object({
+  label: z.string().trim().min(1).max(16),
+  name: z.string().trim().min(1).max(60),
+  description: z.string().max(500).default(''),
+  color: z.enum(ROLE_COLORS).default('stone'),
+});
 const access = z.enum(['admin', 'editor', 'viewer']);
 
 export function projectRoutes(app: FastifyInstance) {
@@ -16,6 +23,7 @@ export function projectRoutes(app: FastifyInstance) {
     const user = requireUser(req);
     return sql`
       select p.id, p.key, p.name, p.description, p.created_at, m.access, m.roles,
+        (select coalesce(json_agg(json_build_object('key', r.key, 'label', r.label, 'name', r.name, 'color', r.color) order by r.position), '[]') from project_roles r where r.project_id = p.id) as role_defs,
         (select count(*)::int from work_items w where w.project_id = p.id and w.status = 'active') as active_items
       from projects p left join project_members m on m.project_id = p.id and m.user_id = ${user.id}
       where m.user_id is not null or ${user.is_admin}
@@ -34,6 +42,8 @@ export function projectRoutes(app: FastifyInstance) {
     const [dupe] = await sql`select 1 from projects where key = ${key}`;
     if (dupe) throw httpError(409, `Key ${key} is taken`);
     const [p] = await sql`insert into projects (key, name, description, created_by) values (${key}, ${body.name}, ${body.description}, ${user.id}) returning *`;
+    await seedRoles(p.id);
+    await assertRoles(p.id, body.roles);
     await sql`insert into project_members (project_id, user_id, access, roles) values (${p.id}, ${user.id}, 'admin', ${body.roles.length ? body.roles : ['po', 'dev']})`;
     await sql`insert into ai_providers (project_id, name, kind, models) values (${p.id}, 'Offline mock', 'mock', ${sql.json({ strong: 'mock-strong', mid: 'mock-mid', fast: 'mock-fast' })})`;
     await ensureProjectDocs(p.id, user.id);
@@ -45,7 +55,7 @@ export function projectRoutes(app: FastifyInstance) {
     const id = await projectIdFromKey((req.params as { key: string }).key);
     const { member } = await requireProject(req, id);
     const [p] = await sql`select * from projects where id = ${id}`;
-    return { ...p, me: member };
+    return { ...p, me: member, roles: await listRoles(id) };
   });
 
   app.patch('/api/projects/:key', async (req) => {
@@ -59,6 +69,64 @@ export function projectRoutes(app: FastifyInstance) {
     await logActivity({ projectId: id, userId: user.id, action: 'project.updated', summary: 'updated project settings' });
     publish({ projectId: id, type: 'project.updated' });
     return p;
+  });
+
+  // Roles: each project defines its own hats, starting from the preset.
+  app.get('/api/projects/:key/roles', async (req) => {
+    const id = await projectIdFromKey((req.params as { key: string }).key);
+    await requireProject(req, id);
+    const roles = await listRoles(id);
+    return { roles, usage: await roleUsage(id), suggestions: roleSuggestions(roles), preset: ROLE_PRESET.map((r) => r.key) };
+  });
+
+  app.post('/api/projects/:key/roles', async (req) => {
+    const id = await projectIdFromKey((req.params as { key: string }).key);
+    const { user } = await requireProject(req, id, 'admin');
+    const body = roleFields.extend({ key: z.string().trim().toLowerCase().regex(ROLE_KEY, 'Key: a lowercase letter, then letters, digits or dashes (max 24)') }).parse(req.body);
+    const [dupe] = await sql`select 1 from project_roles where project_id = ${id} and key = ${body.key}`;
+    if (dupe) throw httpError(409, `Role ${body.key} already exists`);
+    const [{ next }] = await sql`select coalesce(max(position) + 1, 0)::int as next from project_roles where project_id = ${id}`;
+    const [r] = await sql`
+      insert into project_roles (project_id, key, label, name, description, color, position)
+      values (${id}, ${body.key}, ${body.label}, ${body.name}, ${body.description}, ${body.color}, ${next}) returning key, label, name, description, color, position`;
+    await logActivity({ projectId: id, userId: user.id, action: 'role.created', summary: `added the ${body.name} role (${body.key})` });
+    publish({ projectId: id, type: 'project.updated' });
+    return r;
+  });
+
+  app.patch('/api/projects/:key/roles/:role', async (req) => {
+    const { key, role } = req.params as { key: string; role: string };
+    const id = await projectIdFromKey(key);
+    const { user } = await requireProject(req, id, 'admin');
+    const body = roleFields.partial().extend({ position: z.number().int().optional() }).parse(req.body);
+    const [r] = await sql`
+      update project_roles set label = coalesce(${body.label ?? null}, label), name = coalesce(${body.name ?? null}, name),
+        description = coalesce(${body.description ?? null}, description), color = coalesce(${body.color ?? null}, color),
+        position = coalesce(${body.position ?? null}, position)
+      where project_id = ${id} and key = ${role} returning key, label, name, description, color, position`;
+    if (!r) throw httpError(404, `No role ${role}`);
+    await logActivity({ projectId: id, userId: user.id, action: 'role.updated', summary: `updated the ${r.name} role (${role})` });
+    publish({ projectId: id, type: 'project.updated' });
+    return r;
+  });
+
+  // A role a flow still signs with cannot go: its gates could never be approved.
+  app.delete('/api/projects/:key/roles/:role', async (req) => {
+    const { key, role } = req.params as { key: string; role: string };
+    const id = await projectIdFromKey(key);
+    const { user } = await requireProject(req, id, 'admin');
+    const use = (await roleUsage(id))[role];
+    const signs = (use?.flows ?? []).filter((u) => u.as === 'signer');
+    if (signs.length)
+      throw httpError(409, `${role} still signs ${signs.map((u) => `${u.title} in ${u.flow}`).join(', ')}. Change those flows in the Library first.`);
+    const [r] = await sql`delete from project_roles where project_id = ${id} and key = ${role} returning name`;
+    if (!r) throw httpError(404, `No role ${role}`);
+    await sql`update project_members set roles = array_remove(roles, ${role}) where project_id = ${id}`;
+    await sql`update invites set roles = array_remove(roles, ${role}) where project_id = ${id} and accepted_by is null`;
+    await logActivity({ projectId: id, userId: user.id, action: 'role.deleted', summary: `removed the ${r.name} role (${role})` });
+    publish({ projectId: id, type: 'project.updated' });
+    publish({ projectId: id, type: 'members.updated' });
+    return { ok: true };
   });
 
   // Members and roles
@@ -77,6 +145,7 @@ export function projectRoutes(app: FastifyInstance) {
     const id = await projectIdFromKey(key);
     const { user } = await requireProject(req, id, 'admin');
     const body = z.object({ access, roles: roleList }).parse(req.body);
+    await assertRoles(id, body.roles);
     if (userId === user.id && body.access !== 'admin') {
       const [{ admins }] = await sql`select count(*)::int as admins from project_members where project_id = ${id} and access = 'admin'`;
       if (admins <= 1) throw httpError(400, 'A project needs at least one admin');
@@ -104,6 +173,7 @@ export function projectRoutes(app: FastifyInstance) {
     const id = await projectIdFromKey((req.params as { key: string }).key);
     const { user } = await requireProject(req, id, 'admin');
     const body = z.object({ email: z.string().email().optional(), access, roles: roleList }).parse(req.body);
+    await assertRoles(id, body.roles);
     const token = randomToken(18);
     const [inv] = await sql`insert into invites (project_id, email, access, roles, token, created_by) values (${id}, ${body.email ?? null}, ${body.access}, ${body.roles}, ${token}, ${user.id}) returning *`;
     await logActivity({ projectId: id, userId: user.id, action: 'invite.created', summary: `invited ${body.email ?? 'someone'} as ${body.roles.join(', ') || body.access}` });
@@ -113,7 +183,8 @@ export function projectRoutes(app: FastifyInstance) {
 
   app.get('/api/invites/:token', async (req) => {
     const [inv] = await sql`
-      select i.access, i.roles, i.email, p.name as project_name, p.key as project_key, i.accepted_by
+      select i.access, i.roles, i.email, p.name as project_name, p.key as project_key, i.accepted_by,
+        (select coalesce(json_agg(json_build_object('key', r.key, 'label', r.label, 'name', r.name, 'color', r.color) order by r.position), '[]') from project_roles r where r.project_id = p.id) as role_defs
       from invites i join projects p on p.id = i.project_id where i.token = ${(req.params as { token: string }).token}`;
     if (!inv) throw httpError(404, 'Invite not found');
     return inv;
