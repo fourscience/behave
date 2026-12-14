@@ -75,7 +75,7 @@ function Editor({ type, name, item, isAdmin, projectKey, initial }: { type: T; n
         <span className="font-mono text-sm font-medium">{type}/{name}</span>
         {item?.builtin && <span className="chip bg-stone-100 text-stone-600">built-in</span>}
         {item && !item.builtin && <span className="chip bg-amber-100 text-amber-900">customized for this project</span>}
-        <div className="ml-auto flex gap-2">
+        <div className="ml-auto flex flex-wrap justify-end gap-2">
           <div className="flex rounded-md border border-stone-300 p-0.5 text-xs">
             <button className={`rounded px-2 py-0.5 ${view === 'preview' ? 'bg-stone-200' : ''}`} onClick={() => setView('preview')}>Preview</button>
             <button className={`rounded px-2 py-0.5 ${view === 'source' ? 'bg-stone-200' : ''}`} onClick={() => setView('source')}>Source</button>
@@ -97,8 +97,8 @@ function Editor({ type, name, item, isAdmin, projectKey, initial }: { type: T; n
 
 function FlowPreview({ flow, doc }: { flow: Flow; doc?: string }) {
   return (
-    <div className="grid gap-6 p-6 lg:grid-cols-2">
-      <div>
+    <div className="grid gap-6 p-4 sm:p-6 lg:grid-cols-2">
+      <div className="min-w-0">
         <h2 className="font-semibold">{flow.name}</h2>
         <p className="mb-4 text-sm text-stone-500">{flow.when} · default tier {flow.tier}</p>
         <ol className="space-y-1.5">
@@ -107,15 +107,15 @@ function FlowPreview({ flow, doc }: { flow: Flow; doc?: string }) {
               <span className="w-5 text-right font-mono text-xs text-stone-400">{i + 1}</span>
               <div className="min-w-0 flex-1">
                 <div className="text-sm font-medium">{s.title} {s.optional && <span className="text-xs font-normal text-stone-400">optional</span>}</div>
-                <div className="text-xs text-stone-500">{s.stage} · {s.kind}{s.skill ? ` · ${s.skill}` : ''}{s.agent ? ` · ${s.agent}` : ''}{s.artifact ? ` → ${s.artifact}` : ''}</div>
+                <div className="break-words text-xs text-stone-500">{s.stage} · {s.kind}{s.skill ? ` · ${s.skill}` : ''}{s.agent ? ` · ${s.agent}` : ''}{s.artifact ? ` → ${s.artifact}` : ''}</div>
                 {s.gate && <div className="mt-1 text-xs">Signers: {s.gate.signers.join(', ').toUpperCase()}{s.gate.peer ? ' · peer' : ''}{s.gate.review ? ' · needs goldfish' : ''}</div>}
               </div>
-              <div className="flex gap-0.5">{s.owners.map((r) => <RoleChip key={r} role={r} />)}</div>
+              <div className="flex max-w-24 shrink-0 flex-wrap justify-end gap-0.5 sm:max-w-none">{s.owners.map((r) => <RoleChip key={r} role={r} />)}</div>
             </li>
           ))}
         </ol>
       </div>
-      {doc && <div className="card h-fit p-4"><Markdown>{doc.replace(/^---[\s\S]*?---\n/, '')}</Markdown></div>}
+      {doc && <div className="card h-fit min-w-0 p-4"><Markdown>{doc.replace(/^---[\s\S]*?---\n/, '')}</Markdown></div>}
     </div>
   );
 }

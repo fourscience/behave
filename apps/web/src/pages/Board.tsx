@@ -44,7 +44,7 @@ export function BoardPage() {
 
   return (
     <div className="flex h-full flex-col">
-      <div className="flex flex-wrap items-center gap-3 border-b border-stone-200 bg-white px-5 py-3">
+      <div className="flex flex-wrap items-center gap-2 border-b border-stone-200 bg-white px-3 py-2 sm:gap-3 sm:px-5 sm:py-3">
         <h1 className="text-lg font-semibold">Board</h1>
         <select className="input w-auto" value={flow} onChange={(e) => setFlow(e.target.value)} aria-label="Filter by flow">
           <option value="">All flows</option>
@@ -54,7 +54,7 @@ export function BoardPage() {
           <option value="">Everything</option>
           {containers.map((c) => <option key={c.id} value={c.id}>{LEVEL_STYLE[c.level].label}: {c.title}</option>)}
         </select>
-        <span className="flex gap-1" role="group" aria-label="Levels shown">
+        <span className="flex flex-wrap gap-1" role="group" aria-label="Levels shown">
           {LEVEL_ORDER.map((l) => (
             <button key={l} type="button" onClick={() => setLevels(levels.includes(l) ? levels.filter((x) => x !== l) : [...levels, l])}
               className={`rounded-full border px-1.5 py-0.5 ${levels.includes(l) ? 'border-stone-900' : 'border-transparent opacity-40'}`} aria-pressed={levels.includes(l)}>
@@ -62,11 +62,11 @@ export function BoardPage() {
             </button>
           ))}
         </span>
-        <span className="text-xs text-stone-500">Drag a card to move it. Gates must be approved before it can pass.</span>
+        <span className="hidden text-xs text-stone-500 md:inline">Drag a card to move it. Gates must be approved before it can pass.</span>
         {canEdit && <button className="btn btn-primary ml-auto" onClick={() => setCreating(true)}><Plus size={15} />New</button>}
       </div>
       {error ? <div className="px-5 pt-3"><ErrorText error={error} /></div> : null}
-      <div className="flex min-h-0 flex-1 gap-4 overflow-x-auto p-5">
+      <div data-x-scroll className="flex min-h-0 flex-1 snap-x gap-4 overflow-x-auto p-3 sm:p-5">
         {meta.data?.phases.map((ph) => {
           const st = PHASE_STYLE[ph.key];
           return (

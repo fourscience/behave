@@ -35,15 +35,15 @@ export function MembersPage() {
   return (
     <div className="mx-auto max-w-5xl p-4 sm:p-6">
       <PageHeader title="People & roles" subtitle="Access decides what you may change. Roles decide which gates you sign and which steps wait for you. One person can wear several hats, and each project defines its own roles." />
-      <div className="card overflow-x-auto">
+      <div data-x-scroll className="card overflow-x-auto">
         <table className="w-full text-sm">
           <thead className="bg-stone-50 text-left text-xs uppercase text-stone-500">
-            <tr><th className="p-3">Person</th><th className="p-3">Access</th>{roles.map((r) => <th key={r.key} className="p-3 text-center normal-case"><RoleChip role={r.key} /></th>)}<th /></tr>
+            <tr><th className="sticky left-0 z-10 bg-stone-50 p-3">Person</th><th className="p-3">Access</th>{roles.map((r) => <th key={r.key} className="p-3 text-center normal-case"><RoleChip role={r.key} /></th>)}<th /></tr>
           </thead>
           <tbody className="divide-y divide-stone-100">
             {data.data?.members.map((m) => (
               <tr key={m.id}>
-                <td className="p-3"><div className="flex items-center gap-2"><Avatar name={m.name} size={26} /><div><div className="font-medium">{m.name}{m.id === me.data?.user?.id && ' (you)'}</div><div className="text-xs text-stone-500">{m.email}</div></div></div></td>
+                <td className="sticky left-0 z-10 max-w-40 bg-white p-3 sm:max-w-none"><div className="flex items-center gap-2"><Avatar name={m.name} size={26} /><div className="min-w-0 break-words"><div className="font-medium">{m.name}{m.id === me.data?.user?.id && ' (you)'}</div><div className="text-xs text-stone-500">{m.email}</div></div></div></td>
                 <td className="p-3">
                   <select className="input w-auto py-1" disabled={!isAdmin} value={m.access} onChange={(e) => update.mutate({ id: m.id, access: e.target.value as Access, roles: m.roles })}>
                     <option value="admin">admin</option><option value="editor">editor</option><option value="viewer">viewer</option>

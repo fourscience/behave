@@ -122,8 +122,8 @@ export function RunnersSection({ isAdmin }: { isAdmin: boolean }) {
   const s = project.data?.settings ?? {};
   const d = runners.data;
   return (
-    <section className="card space-y-3 p-5">
-      <div className="flex items-center justify-between"><h2 className="font-semibold">Runners and harnesses</h2>{isAdmin && <button className="btn" onClick={() => setAdding(true)}><Plus size={14} />Add runner</button>}</div>
+    <section className="card space-y-3 p-4 sm:p-5">
+      <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="font-semibold">Runners and harnesses</h2>{isAdmin && <button className="btn" onClick={() => setAdding(true)}><Plus size={14} />Add runner</button>}</div>
       <p className="text-sm text-stone-600">
         A <b>harness</b> is the coding agent that changes the code (Claude Code, Codex, Copilot, or Helion's builtin loop on any AI provider such as OpenRouter).
         A <b>runner</b> is where it runs: this server, your own machine, GitHub Actions or a managed service. Subscriptions stay on the runner: sign in there.
@@ -194,7 +194,7 @@ function AddRunner({ sources, onClose, onCreated }: { sources: Source[]; onClose
           </select>
         </div>
         {f.kind === 'github_actions' && (
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid gap-2 sm:grid-cols-2">
             <div><label className="label">Repository</label>
               <select className="input" required value={f.source} onChange={(e) => setF({ ...f, source: e.target.value })}>
                 {githubs.map((s) => <option key={s.id} value={s.name}>{s.name}</option>)}

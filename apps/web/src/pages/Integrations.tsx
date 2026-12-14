@@ -59,10 +59,10 @@ export function IntegrationsPage() {
       {isAdmin && <RepoSetup />}
 
       <section>
-        <div className="mb-2 flex items-center justify-between">
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
           <h2 className="label">Connected ({sources.length})</h2>
           {isAdmin && (
-            <div className="flex gap-1">
+            <div className="flex flex-wrap gap-1">
               {(Object.keys(FIELDS) as SourceKind[]).map((k) => { const I = SOURCE_ICON[k]; return <button key={k} className="btn py-1 text-xs" onClick={() => setAdding(k)}><Plus size={12} /><I size={12} />{FIELDS[k].label}</button>; })}
             </div>
           )}
@@ -83,7 +83,7 @@ export function IntegrationsPage() {
         {canEdit && sources.length > 0 && <div className="card mt-3 p-4"><ReferencePicker sources={sources} onAttach={(b) => attach.mutate(b)} pending={attach.isPending} error={attach.error} /></div>}
       </section>
 
-      <section className="card space-y-3 p-5">
+      <section className="card space-y-3 p-4 sm:p-5">
         <h2 className="flex items-center gap-2 font-semibold"><Bot size={17} />AI harnesses: Claude Code, GitHub Copilot, Codex, Cursor</h2>
         <p className="text-sm text-stone-600">Two ways to connect, best used together:</p>
         <ol className="list-decimal space-y-2 pl-5 text-sm text-stone-700">
@@ -121,7 +121,7 @@ function SourceCard({ s, isAdmin, webhook }: { s: Source; isAdmin: boolean; webh
       </div>
       {s.notes && <p className="mt-1 text-sm text-stone-600">{s.notes}</p>}
       {isAdmin && (
-        <div className="mt-2 flex gap-2">
+        <div className="mt-2 flex flex-wrap gap-2">
           <button className="btn py-1 text-xs" onClick={() => test.mutate()} disabled={test.isPending}>Test connection</button>
           <button className="btn py-1 text-xs" onClick={() => setEditing(true)}><Pencil size={12} />Edit</button>
           <button className="btn btn-ghost ml-auto py-1 text-xs text-rose-700" onClick={() => confirm(`Disconnect ${s.name}? Items stop using it as a work area.`) && remove.mutate()}><Trash2 size={12} />Disconnect</button>
