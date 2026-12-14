@@ -33,6 +33,7 @@ export type MockHints = {
   documents: { path: string; content: string }[];
   target?: string;
   lastUserMessage?: string;
+  feedback?: { author: string; quote: string | null; body: string }[];
 };
 
 export const DEFAULT_MODELS: Record<ProviderRow['kind'], Record<Tier, string>> = {
@@ -149,6 +150,7 @@ function mockDraft(h: MockHints) {
     steps ? `\n\n## Steps to work through\n${steps}` : '',
     `\n\n## Inputs read\n${sources.length ? sources.map((d) => `- \`${d.path}\` (${d.content.length} chars)`).join('\n') : '- none'}`,
     h.lastUserMessage ? `\n\n## Instructions given\n${h.lastUserMessage}` : '',
+    h.feedback?.length ? `\n\n## Feedback to address\n${h.feedback.map((f) => `- [ ] ${f.author}: ${f.body}${f.quote ? ` (on "${f.quote.slice(0, 60)}")` : ''}`).join('\n')}` : '',
     '\n\n## Open questions\n- _Fill in with the team._\n',
   ].join('');
 }

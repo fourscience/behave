@@ -8,15 +8,34 @@ export type Role = (typeof ROLES)[number];
 export const AGENTS = ['elephant', 'scout', 'builder', 'goldfish', 'scribe'] as const;
 export type AgentName = (typeof AGENTS)[number];
 
-// Sunrise -> Noon -> Sunset -> Midnight: a work item's day, from idea to learning.
+// Sunrise -> Morning -> Noon -> Sunset -> Midnight: a work item's day, from idea to learning.
+// Noon is a loop: build, verify, and iterate back to build until a human accepts it.
 export const PHASES = [
   { key: 'sunrise', label: 'Sunrise', blurb: 'Discover and shape: is it worth doing?', stages: ['discover', 'shape'] },
-  { key: 'noon', label: 'Noon', blurb: 'Specify, plan and build in small slices.', stages: ['specify', 'plan', 'build'] },
+  { key: 'morning', label: 'Morning', blurb: 'Specify and plan: what exactly, in which slices?', stages: ['specify', 'plan'] },
+  { key: 'noon', label: 'Noon', blurb: 'Build, verify, iterate until it holds.', stages: ['build', 'verify'] },
   { key: 'sunset', label: 'Sunset', blurb: 'Release safely and measure the outcome.', stages: ['release', 'learn'] },
   { key: 'midnight', label: 'Midnight', blurb: 'Reflect: retro, drift, improve the system.', stages: ['done'] },
 ] as const;
 
-export const STAGES = ['discover', 'shape', 'specify', 'plan', 'build', 'release', 'learn', 'done'] as const;
+// Hierarchy, top-down: a horizon is the why; sparks are the smallest to-dos.
+// Bottom-up, every piece of work can say which horizon it serves.
+export const LEVELS = [
+  { key: 'horizon', label: 'Horizon', blurb: 'Why: a demand or outcome worth pursuing. Rolls up everything under it.', flow: false },
+  { key: 'arc', label: 'Arc', blurb: 'A body of work toward a horizon, delivered over many days.', flow: false },
+  { key: 'day', label: 'Day', blurb: 'One shippable change that lives a full day: sunrise to midnight.', flow: true },
+  { key: 'slice', label: 'Slice', blurb: 'A thin end-to-end piece of a day; one fresh builder session.', flow: true },
+  { key: 'spark', label: 'Spark', blurb: 'A small to-do inside a slice or day. A checkbox, no flow.', flow: false },
+] as const;
+export type Level = (typeof LEVELS)[number]['key'];
+export const LEVEL_KEYS = LEVELS.map((l) => l.key) as Level[];
+export const levelIndex = (l: string) => LEVEL_KEYS.indexOf(l as Level);
+export const hasFlow = (l: string) => LEVELS.find((x) => x.key === l)?.flow ?? true;
+/** The level a new child gets by default. */
+export const childLevel = (parent: string): Level => ({ horizon: 'arc', arc: 'day', day: 'slice', slice: 'spark', spark: 'spark' } as Record<string, Level>)[parent] ?? 'day';
+export const NO_FLOW: FlowDef = { key: 'none', name: 'No flow', tier: 'lite', when: 'Horizons, arcs and sparks roll up from their children.', steps: [] };
+
+export const STAGES = ['discover', 'shape', 'specify', 'plan', 'build', 'verify', 'release', 'learn', 'done'] as const;
 export type Stage = (typeof STAGES)[number];
 
 export const GATES: Record<string, { label: string; question: string }> = {
@@ -67,14 +86,14 @@ export type FlowDef = {
 };
 
 const verifyStep = (reviews: string[] = ['ticket.md']): FlowStep => ({
-  id: 'verify', stage: 'build', title: 'Goldfish verify', kind: 'review', owners: ['dev', 'qa'],
+  id: 'verify', stage: 'verify', title: 'Goldfish verify', kind: 'review', owners: ['dev', 'qa'],
   skill: 'goldfish-review', agent: 'goldfish', modes: ['verify'], reviews, artifact: 'review/verify.md',
   hint: 'Fresh context: sees the ticket/spec, the diff and tests only. Link the PR so the diff is included.',
 });
 const g3 = (): FlowStep => ({
-  id: 'g3', stage: 'build', title: 'G3 Merge', kind: 'gate', owners: ['dev'],
+  id: 'g3', stage: 'verify', title: 'G3 Merge', kind: 'gate', owners: ['dev'],
   gate: { key: 'G3', signers: ['dev'], evidence: ['review/verify.md'], review: 'verify' },
-  hint: 'A dev who read the diff and the goldfish report decides.',
+  hint: 'A dev who read the diff and the goldfish report decides. Reject sends it back to build for another iteration.',
 });
 
 export const BUILTIN_FLOWS: FlowDef[] = [
@@ -84,7 +103,7 @@ export const BUILTIN_FLOWS: FlowDef[] = [
     tier: 'lite',
     when: 'Small, reversible, already clear. The default.',
     steps: [
-      { id: 'ticket', stage: 'build', title: 'Ticket with an acceptance example', kind: 'doc', owners: ['dev', 'po', 'qa'], artifact: 'ticket.md', skill: 'example-map', agent: 'elephant', hint: 'At least one Given/When/Then example.' },
+      { id: 'ticket', stage: 'plan', title: 'Ticket with an acceptance example', kind: 'doc', owners: ['dev', 'po', 'qa'], artifact: 'ticket.md', skill: 'example-map', agent: 'elephant', hint: 'At least one Given/When/Then example.' },
       { id: 'build', stage: 'build', title: 'Build (do-less + tdd-cycle)', kind: 'build', owners: ['dev'], skill: 'tdd-cycle', agent: 'builder', artifact: 'build.md', hint: 'Dispatch to a harness (Claude Code, Copilot, Codex) in a fresh context.' },
       verifyStep(['ticket.md']),
       g3(),
@@ -116,6 +135,8 @@ export const BUILTIN_FLOWS: FlowDef[] = [
       { id: 'forecast', stage: 'plan', title: 'Forecast ranges', kind: 'skill', owners: ['pm'], skill: 'forecast', agent: 'elephant', artifact: 'forecast.md', optional: true },
       { id: 'test-plan', stage: 'plan', title: 'Test charter', kind: 'skill', owners: ['qa'], skill: 'test-charter', agent: 'elephant', artifact: 'test-plan.md' },
       { id: 'build', stage: 'build', title: 'Build slices (fresh builder each)', kind: 'build', owners: ['dev'], skill: 'tdd-cycle', agent: 'builder', hint: 'Each slice is its own lite work item: builder -> goldfish verify -> G3.' },
+      { id: 'verify-whole', stage: 'verify', title: 'Goldfish verify the whole against the spec', kind: 'review', owners: ['qa', 'dev'], skill: 'goldfish-review', agent: 'goldfish', modes: ['verify'], reviews: ['spec.md', 'examples.md', 'ux.md'], artifact: 'review/verify.md', hint: 'All slices together: do the examples hold end to end?' },
+      { id: 'qa-session', stage: 'verify', title: 'Exploratory test session', kind: 'doc', owners: ['qa'], artifact: 'qa-session.md', hint: 'Run the charters from test-plan.md. Found something? Iterate: back to build with the reason.' },
       { id: 'rollout', stage: 'release', title: 'Plan the rollout', kind: 'skill', owners: ['dev'], skill: 'plan-rollout', agent: 'elephant', artifact: 'rollout.md' },
       { id: 'review-rollout', stage: 'release', title: 'Goldfish critique the rollout', kind: 'review', owners: ['qa'], skill: 'goldfish-review', agent: 'goldfish', modes: ['critique'], reviews: ['rollout.md'], artifact: 'review/rollout.md', optional: true },
       { id: 'g4', stage: 'release', title: 'G4 Release', kind: 'gate', owners: ['dev'], gate: { key: 'G4', signers: ['dev'], optionalSigners: ['qa'], evidence: ['rollout.md'], peer: true }, hint: 'An informed peer approver - not the author of the rollout plan.' },
@@ -150,10 +171,10 @@ export const BUILTIN_FLOWS: FlowDef[] = [
       { id: 'premortem', stage: 'shape', title: 'Premortem', kind: 'skill', owners: ['dev'], skill: 'premortem', agent: 'elephant', artifact: 'premortem.md' },
       { id: 'adr', stage: 'shape', title: 'ADR: why, strategy, rollback', kind: 'skill', owners: ['dev'], skill: 'write-adr', agent: 'elephant', artifact: '/docs/adr/{adr}.md' },
       { id: 'approach', stage: 'shape', title: 'Approach approved', kind: 'gate', owners: ['dev'], gate: { key: 'approach', signers: ['dev'], evidence: ['premortem.md'] } },
+      { id: 'rollout', stage: 'plan', title: 'Rollout per step (expand / migrate / contract)', kind: 'skill', owners: ['dev'], skill: 'plan-rollout', agent: 'elephant', artifact: 'rollout.md' },
       { id: 'mikado', stage: 'build', title: 'Refactor safely (Mikado, always green)', kind: 'build', owners: ['dev'], skill: 'refactor-safely', agent: 'builder', artifact: 'mikado.md' },
-      { id: 'rollout', stage: 'release', title: 'Rollout per step (expand / migrate / contract)', kind: 'skill', owners: ['dev'], skill: 'plan-rollout', agent: 'elephant', artifact: 'rollout.md' },
-      { ...verifyStep(['mikado.md', 'rollout.md']), stage: 'release' },
-      { ...g3(), stage: 'release' },
+      verifyStep(['mikado.md', 'rollout.md']),
+      g3(),
       { id: 'contract', stage: 'learn', title: 'Contract: delete the old path', kind: 'gate', owners: ['dev'], gate: { key: 'contract', signers: ['dev'], evidence: ['rollout.md'], peer: true } },
       { id: 'handoff', stage: 'done', title: 'Handoff', kind: 'skill', owners: ['dev'], skill: 'handoff', agent: 'scribe', artifact: 'handoff.md', optional: true },
       { id: 'drift', stage: 'done', title: 'Check drift', kind: 'skill', owners: ['dev'], skill: 'check-drift', agent: 'scribe', artifact: 'drift.md' },

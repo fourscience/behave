@@ -1,7 +1,7 @@
 import { useEffect, type ReactNode } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { X, Sunrise, Sun, Sunset, Moon, Loader2 } from 'lucide-react';
+import { X, Sunrise, SunMedium, Sun, Sunset, Moon, Loader2 } from 'lucide-react';
 import type { Role } from '../lib/types.ts';
 
 export const ROLE_LABEL: Record<Role, string> = { po: 'PO', pm: 'PM', ba: 'BA', ux: 'UX', qa: 'QA', dev: 'Dev' };
@@ -17,12 +17,13 @@ export function RoleChip({ role, muted }: { role: Role; muted?: boolean }) {
 
 export const PHASE_STYLE: Record<string, { icon: typeof Sun; text: string; bg: string; border: string }> = {
   sunrise: { icon: Sunrise, text: 'text-amber-600', bg: 'bg-amber-50', border: 'border-amber-300' },
+  morning: { icon: SunMedium, text: 'text-emerald-600', bg: 'bg-emerald-50', border: 'border-emerald-300' },
   noon: { icon: Sun, text: 'text-sky-600', bg: 'bg-sky-50', border: 'border-sky-300' },
   sunset: { icon: Sunset, text: 'text-rose-600', bg: 'bg-rose-50', border: 'border-rose-300' },
   midnight: { icon: Moon, text: 'text-indigo-600', bg: 'bg-indigo-50', border: 'border-indigo-300' },
 };
 export const STAGE_PHASE: Record<string, string> = {
-  discover: 'sunrise', shape: 'sunrise', specify: 'noon', plan: 'noon', build: 'noon', release: 'sunset', learn: 'sunset', done: 'midnight',
+  discover: 'sunrise', shape: 'sunrise', specify: 'morning', plan: 'morning', build: 'noon', verify: 'noon', release: 'sunset', learn: 'sunset', done: 'midnight',
 };
 
 export function StageBadge({ stage }: { stage: string }) {

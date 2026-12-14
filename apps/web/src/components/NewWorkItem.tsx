@@ -5,6 +5,10 @@ import { api } from '../lib/api.ts';
 import { useFlows } from '../lib/flows.ts';
 import { useProjectKey } from '../lib/hooks.ts';
 import { ErrorText, Modal } from './ui.tsx';
+import { useItems } from '../pages/Board.tsx';
+import { childLevel, hasFlow, LEVEL_ORDER, LEVEL_STYLE } from '../lib/hierarchy.ts';
+import { useMeta } from '../lib/hooks.ts';
+import type { LevelKey } from '../lib/types.ts';
 
 /** Process cost follows risk: help people pick the lightest safe flow. */
 const QUESTIONS = [
@@ -15,21 +19,52 @@ const QUESTIONS = [
   { q: 'Does an unknown block the work?', flow: 'flow-spike' },
 ];
 
-export function NewWorkItem({ onClose, parentId, defaultFlow }: { onClose: () => void; parentId?: string; defaultFlow?: string }) {
+export function NewWorkItem({ onClose, parentId: initialParent, defaultFlow, level: initialLevel }: { onClose: () => void; parentId?: string; defaultFlow?: string; level?: LevelKey }) {
   const key = useProjectKey();
   const nav = useNavigate();
+  const meta = useMeta();
   const { flows } = useFlows();
-  const [f, setF] = useState({ title: '', summary: '', flow_key: defaultFlow ?? 'flow-lite' });
+  const items = useItems();
+  const initialParentLevel = items.data?.find((w) => w.id === initialParent)?.level;
+  const [parentId, setParentId] = useState(initialParent ?? '');
+  const [level, setLevel] = useState<LevelKey>(initialLevel ?? (initialParentLevel ? childLevel(initialParentLevel) : 'day'));
+  const [f, setF] = useState({ title: '', summary: '', flow_key: defaultFlow ?? (level === 'day' ? 'flow-feature' : 'flow-lite') });
+  const parents = (items.data ?? []).filter((w) => w.status !== 'done' && LEVEL_ORDER.indexOf(w.level) < LEVEL_ORDER.indexOf(level) && w.level !== 'spark');
   const create = useMutation({
-    mutationFn: () => api(`/api/projects/${key}/work-items`, { body: { ...f, parent_id: parentId } }),
+    mutationFn: () => api(`/api/projects/${key}/work-items`, { body: { ...f, flow_key: hasFlow(level) ? f.flow_key : 'none', level, parent_id: parentId || undefined } }),
     onSuccess: (w) => { onClose(); nav(`/p/${key}/w/${w.number}`); },
   });
   return (
-    <Modal title={parentId ? 'New slice' : 'New work item'} onClose={onClose} wide>
+    <Modal title={`New ${LEVEL_STYLE[level].label.toLowerCase()}`} onClose={onClose} wide>
       <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); create.mutate(); }}>
+        <div>
+          <label className="label">Level</label>
+          <div className="grid grid-cols-5 gap-1.5">
+            {LEVEL_ORDER.map((l) => {
+              const L = LEVEL_STYLE[l];
+              const blurb = meta.data?.levels?.find((x) => x.key === l)?.blurb;
+              return (
+                <button type="button" key={l} title={blurb} onClick={() => { setLevel(l); if (parentId && LEVEL_ORDER.indexOf(items.data?.find((w) => w.id === parentId)?.level ?? 'horizon') >= LEVEL_ORDER.indexOf(l)) setParentId(''); }}
+                  className={`flex flex-col items-center gap-0.5 rounded-md border p-2 text-xs ${level === l ? 'border-stone-900 ring-1 ring-stone-900' : 'border-stone-200 hover:border-stone-400'}`}>
+                  <L.icon size={16} />{L.label}
+                </button>
+              );
+            })}
+          </div>
+          <p className="mt-1 text-xs text-stone-500">{meta.data?.levels?.find((x) => x.key === level)?.blurb}</p>
+        </div>
+        {level !== 'horizon' && (
+          <div>
+            <label className="label" htmlFor="wp">Part of</label>
+            <select id="wp" className="input" value={parentId} onChange={(e) => setParentId(e.target.value)}>
+              <option value="">Nothing yet (top level)</option>
+              {parents.map((w) => <option key={w.id} value={w.id}>{LEVEL_STYLE[w.level].label} · {key}-{w.number} {w.title}</option>)}
+            </select>
+          </div>
+        )}
         <div><label className="label" htmlFor="wt">Title</label><input id="wt" className="input" autoFocus required value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} placeholder="An idea, a bug, a change…" /></div>
         <div><label className="label" htmlFor="ws">Summary</label><textarea id="ws" className="input" rows={3} value={f.summary} onChange={(e) => setF({ ...f, summary: e.target.value })} placeholder="What problem, for whom? What happened?" /></div>
-        <div>
+        {hasFlow(level) && <div>
           <label className="label">Flow (process cost follows risk)</label>
           <div className="mb-2 rounded-md bg-stone-50 p-2 text-xs text-stone-600">
             {QUESTIONS.map((q) => (
@@ -46,7 +81,7 @@ export function NewWorkItem({ onClose, parentId, defaultFlow }: { onClose: () =>
               </label>
             ))}
           </div>
-        </div>
+        </div>}
         <ErrorText error={create.error} />
         <div className="flex justify-end gap-2"><button type="button" className="btn" onClick={onClose}>Cancel</button><button className="btn btn-primary" disabled={create.isPending}>Create</button></div>
       </form>

@@ -2,9 +2,9 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { sql } from '../db.ts';
 import { httpError, projectIdFromKey, requireProject } from '../auth.ts';
-import { AGENTS, PHASES, ROLES, STAGES, GATES } from '../domain.ts';
+import { AGENTS, PHASES, ROLES, STAGES, GATES, LEVELS, LEVEL_KEYS, type Level } from '../domain.ts';
 import { getFlow } from '../library.ts';
-import { createSlices, createWorkItem, getWorkItem, moveToStage, recompute, setStepStatus } from '../workitems.ts';
+import { ancestors, reparent, createSlices, createWorkItem, getWorkItem, iterate, moveToStage, recompute, setStepStatus } from '../workitems.ts';
 import { gateChecks, gatesForItem, signGate } from '../gates.ts';
 import { CONTEXT_POLICY, startRun } from '../agents/runner.ts';
 import { publish } from '../hub.ts';
@@ -18,7 +18,7 @@ export async function loadItem(req: FastifyRequest, id: string, min: 'viewer' | 
 }
 
 export function workRoutes(app: FastifyInstance) {
-  app.get('/api/meta', async () => ({ roles: ROLES, agents: AGENTS, phases: PHASES, stages: STAGES, gates: GATES, contextPolicy: CONTEXT_POLICY }));
+  app.get('/api/meta', async () => ({ levels: LEVELS, roles: ROLES, agents: AGENTS, phases: PHASES, stages: STAGES, gates: GATES, contextPolicy: CONTEXT_POLICY }));
 
   app.get('/api/projects/:key/work-items', async (req) => {
     const id = await projectIdFromKey((req.params as { key: string }).key);
@@ -47,8 +47,9 @@ export function workRoutes(app: FastifyInstance) {
       flow_key: z.string().default('flow-lite'),
       tier: z.enum(['lite', 'standard', 'risky']).optional(),
       parent_id: z.string().uuid().nullish(),
+      level: z.enum(LEVEL_KEYS as [Level, ...Level[]]).optional(),
     }).parse(req.body);
-    return createWorkItem({ projectId: pid, userId: user.id, title: body.title, summary: body.summary, flowKey: body.flow_key, tier: body.tier, parentId: body.parent_id });
+    return createWorkItem({ projectId: pid, userId: user.id, title: body.title, summary: body.summary, flowKey: body.flow_key, tier: body.tier, parentId: body.parent_id, level: body.level });
   });
 
   app.get('/api/work-items/:id', async (req) => {
@@ -60,12 +61,16 @@ export function workRoutes(app: FastifyInstance) {
         (select version from artifact_reads r where r.artifact_id = a.id and r.user_id = ${req.user!.id}) as my_read_version
       from artifacts a where a.work_item_id = ${w.id} or (a.project_id = ${w.project_id} and a.work_item_id is null and a.path not like 'docs/adr/0000%')
       order by a.work_item_id nulls last, a.path`;
-    const children = await sql`select id, number, title, stage, status, flow_key from work_items where parent_id = ${w.id} order by number`;
+    const children = await sql`
+      select c.id, c.number, c.title, c.stage, c.status, c.flow_key, c.level, u.name as assignee_name,
+        (select count(*)::int from work_items g where g.parent_id = c.id and g.status <> 'dropped') as children,
+        (select count(*)::int from work_items g where g.parent_id = c.id and g.status = 'done') as children_done
+      from work_items c left join users u on u.id = c.assignee_id where c.parent_id = ${w.id} and c.status <> 'dropped' order by c.position, c.number`;
     const parent = w.parent_id ? (await sql`select id, number, title from work_items where id = ${w.parent_id}`)[0] : null;
     const links = await sql`select * from external_links where work_item_id = ${w.id} order by updated_at desc`;
     const [project] = await sql`select key, name from projects where id = ${w.project_id}`;
     const [assignee] = w.assignee_id ? await sql`select id, name from users where id = ${w.assignee_id}` : [null];
-    return { ...w, project, assignee, flow, steps, gates: await gatesForItem(w.id), artifacts, children, parent, links, me: member };
+    return { ...w, project, assignee, flow, steps, gates: await gatesForItem(w.id), artifacts, children, parent, ancestors: await ancestors(w), links, me: member };
   });
 
   app.patch('/api/work-items/:id', async (req) => {
@@ -75,16 +80,20 @@ export function workRoutes(app: FastifyInstance) {
       summary: z.string().optional(),
       assignee_id: z.string().uuid().nullable().optional(),
       tier: z.enum(['lite', 'standard', 'risky']).optional(),
-      status: z.enum(['active', 'dropped']).optional(),
+      status: z.enum(['active', 'dropped', 'done']).optional(),
       position: z.number().optional(),
+      parent_id: z.string().uuid().nullable().optional(),
     }).parse(req.body);
+    if (body.status === 'done' && w.level !== 'spark') throw httpError(400, 'Only sparks are ticked done; everything else finishes through its flow or its children');
+    if (body.parent_id !== undefined) await reparent(w, body.parent_id, user.id);
     await sql`
       update work_items set title = coalesce(${body.title ?? null}, title), summary = coalesce(${body.summary ?? null}, summary),
         assignee_id = ${body.assignee_id === undefined ? sql`assignee_id` : body.assignee_id},
         tier = coalesce(${body.tier ?? null}, tier), status = coalesce(${body.status ?? null}, status),
         position = coalesce(${body.position ?? null}, position), updated_at = now()
       where id = ${w.id}`;
-    const changed = Object.keys(body).filter((k) => k !== 'position');
+    if (body.status) await recompute(w.id);
+    const changed = Object.keys(body).filter((k) => k !== 'position' && k !== 'parent_id');
     if (changed.length) await logActivity({ projectId: w.project_id, workItemId: w.id, userId: user.id, action: 'work_item.updated', summary: `updated ${changed.join(', ')} of #${w.number}` });
     if (body.tier === 'risky' && w.tier !== 'risky') await logActivity({ projectId: w.project_id, workItemId: w.id, userId: user.id, action: 'work_item.escalated', summary: `#${w.number} is now tier risky: use the risky-release flow for its release` });
     publish({ projectId: w.project_id, type: 'work_item.updated', id: w.id });
@@ -105,6 +114,14 @@ export function workRoutes(app: FastifyInstance) {
     const { w, user } = await loadItem(req, (req.params as { id: string }).id, 'editor');
     const { stage } = z.object({ stage: z.string() }).parse(req.body);
     return moveToStage(w, await getFlow(w.project_id, w.flow_key), stage, user.id);
+  });
+
+  // Noon loop: send the work back from verify to build with a reason everyone (and the builder) can read.
+  app.post('/api/work-items/:id/iterate', async (req) => {
+    const { w, user, member } = await loadItem(req, (req.params as { id: string }).id, 'editor');
+    const { reason } = z.object({ reason: z.string().trim().min(3, 'Say why it goes back') }).parse(req.body);
+    const roles = member?.roles?.length ? ` (${member.roles.join('/').toUpperCase()})` : '';
+    return iterate(w, await getFlow(w.project_id, w.flow_key), reason, user.id, `${user.name}${roles}`);
   });
 
   app.post('/api/work-items/:id/slices', async (req) => {

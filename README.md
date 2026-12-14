@@ -34,15 +34,46 @@ in **Settings** later.
 
 ## How it works
 
-### Lifecycle: sunrise → noon → sunset → midnight
+### Lifecycle: sunrise → morning → noon → sunset → midnight
 | Phase | Stages | Question |
 |---|---|---|
 | Sunrise | discover, shape | Is it worth doing? |
-| Noon | specify, plan, build | What exactly, and in which slices? |
+| Morning | specify, plan | What exactly, and in which slices? |
+| Noon | build, verify | Does it hold? If not, iterate. |
 | Sunset | release, learn | Did it ship safely, and did it work? |
 | Midnight | done | What did we learn about the system? (retro, drift) |
 
 The **board** shows the stages as columns. A card can't be dragged past a gate that isn't approved.
+
+**Noon is a loop.** Work goes from build to verify, and back to build whenever it doesn't hold.
+These send it back:
+- a rejection at the merge gate (G3),
+- **Send back to build** on the item, or on a failed goldfish verification,
+- dragging the card from verify back to build.
+
+Each of these asks for a reason, except a G3 rejection, which uses the rejection comment.
+Each time, build and verify reopen, the merge gate goes back to pending, the iteration count goes up,
+and the reason is appended to `iterations.md`. The builder reads that file on its next run; MCP shows the iteration
+to coding tools. For a feature that was split into slices, the finished slices stay done and a new
+"Iteration N" fix slice is added instead.
+
+### Hierarchy: horizon › arc › day › slice › spark
+| Level | What it is | Moves by |
+|---|---|---|
+| Horizon | Why: a demand or outcome worth pursuing | rolling up its children |
+| Arc | A body of work toward a horizon | rolling up its children |
+| Day | One shippable change that lives a full day, sunrise to midnight | its flow (feature, bug, …) |
+| Slice | A thin end-to-end piece of a day, one fresh builder session | its flow (usually lite) |
+| Spark | A small to-do inside a slice or day | a checkbox |
+
+Levels only go down, and any level can be skipped: a day can sit directly under a horizon.
+A horizon or arc is as far along as its least advanced open child, and it's done when all of them are.
+Sparks are a checklist inside their day or slice: they don't hold the day back, because the day's flow decides when it's done.
+- **Map** shows the project top-down (the tree, with progress per phase) or bottom-up (each open day or slice with its chain of reasons).
+  Work that no horizon explains is flagged.
+- The **board** filters by level and by horizon or arc.
+- Each item shows its ancestry and can be moved under another parent.
+- Agents get the chain as context ("why this exists"), and MCP's `get_work_item` shows ancestors and children.
 
 ### Flows
 Built-in flows come from the toolkit: `flow-lite`, `flow-feature`, `flow-bug`, `flow-migrate`,
@@ -74,6 +105,14 @@ The server enforces this policy, and each run records what the agent actually sa
 Runs stream live to everyone viewing the item.
 The goldfish warns when it would review on the same model that wrote the artifact.
 The Anthropic provider uses strong/mid/fast model tiers and has server-side refusal fallbacks enabled.
+
+### Feedback loop: comment, revise, resolve
+Anyone on the project, viewers included, can comment on any draft (brief, spec, plan, ticket) and quote the
+text the comment is about. Open comments go to the working agents (elephant, scout, builder, scribe) as
+feedback they must address, and to harnesses through MCP `get_work_item`. **Revise with open comments**
+runs the agent on that document. Its new version shows up live, marked as written by an agent.
+People resolve comments; agents never do. The goldfish never sees comments, so its review stays independent.
+Each run lists which comments it was given.
 
 ### Collaboration
 Docs are co-edited live (Yjs over WebSocket, with remote cursors). Saving a version snapshots

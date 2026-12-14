@@ -34,7 +34,7 @@ export function OverviewPage() {
   return (
     <div className="mx-auto max-w-6xl p-6">
       <PageHeader title={project.data?.name} subtitle={project.data?.description} />
-      <div className="mb-6 grid grid-cols-2 gap-3 md:grid-cols-4">
+      <div className="mb-6 grid grid-cols-2 gap-3 md:grid-cols-5">
         {meta.data?.phases.map((ph) => {
           const st = PHASE_STYLE[ph.key];
           const n = active.filter((w) => (ph.stages as readonly string[]).includes(w.stage)).length;

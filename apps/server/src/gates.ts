@@ -4,12 +4,13 @@
 // - "no artifact passes a human gate without a goldfish review",
 // - G4-style gates need a peer: not the author of the plan.
 // Each rule can be overridden only with a written reason, which is logged.
+import { getFlow } from './library.ts';
 import { sql } from './db.ts';
 import type { FlowStep, Role } from './domain.ts';
 import { httpError } from './auth.ts';
 import { logActivity } from './activity.ts';
 import { resolvePath } from './artifacts.ts';
-import { recompute, type WorkItem } from './workitems.ts';
+import { iterate, recompute, type WorkItem } from './workitems.ts';
 
 export type GateCheck = { rule: 'read' | 'review' | 'peer'; ok: boolean; message: string };
 
@@ -91,6 +92,12 @@ export async function signGate(input: {
     detail: { checks, comment: input.comment, status },
   });
   await recompute(w.id);
+  // A rejection while verifying sends the work back to build: noon is a loop.
+  if (status === 'rejected' && step.stage === 'verify') {
+    const reason = input.comment?.trim() || `${step.title} rejected.`;
+    await iterate(w, await getFlow(w.project_id, w.flow_key), reason, input.userId, `${input.userName} (${input.role.toUpperCase()}) at ${step.title}`);
+    return { status: 'iterated' as const, checks };
+  }
   return { status, checks };
 }
 

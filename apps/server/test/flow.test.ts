@@ -174,4 +174,127 @@ describe('behave core loop', () => {
     expect(res.body).toContain('Offline mode');
     expect(pmUserId).toBeTruthy();
   });
+
+  it('open comments reach working agents and harnesses, never the goldfish', async () => {
+    const d = await call('po', 'GET', `/api/work-items/${itemId}`);
+    const brief = d.body.artifacts.find((a: { path: string }) => a.path === 'brief.md');
+    const c = await call('dev', 'POST', `/api/artifacts/${brief.id}/comments`, { body: 'Say who loses data today.', quote: 'Problem' });
+    expect(c.status).toBe(200);
+
+    const r = await call('po', 'POST', `/api/work-items/${itemId}/runs`, { agent: 'elephant', target: 'brief.md', instructions: 'Address the comments.' });
+    await waitFor(async () => (await call('po', 'GET', `/api/runs/${r.body.id}`)).body.status !== 'running');
+    const run = (await call('po', 'GET', `/api/runs/${r.body.id}`)).body;
+    expect(run.context.feedback).toEqual([expect.objectContaining({ path: 'brief.md', author: 'Dana Dev' })]);
+    expect(run.output).toContain('Say who loses data today.');
+
+    const g = await call('po', 'POST', `/api/work-items/${itemId}/runs`, { stepId: 'review-brief' });
+    await waitFor(async () => (await call('po', 'GET', `/api/runs/${g.body.id}`)).body.status !== 'running');
+    expect((await call('po', 'GET', `/api/runs/${g.body.id}`)).body.context.feedback).toEqual([]);
+
+    const t = await call('dev', 'POST', '/api/auth/tokens', { name: 'copilot' });
+    const res = await app.inject({
+      method: 'POST', url: '/mcp',
+      headers: { authorization: `Bearer ${t.body.token}`, accept: 'application/json, text/event-stream', 'content-type': 'application/json' },
+      payload: { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'get_work_item', arguments: { key: 'BEH-1' } } },
+    });
+    expect(res.body).toContain('Say who loses data today.');
+
+    // Resolved comments stop being sent.
+    await call('po', 'PATCH', `/api/comments/${c.body.id}`, { resolved: true });
+    const r2 = await call('po', 'POST', `/api/work-items/${itemId}/runs`, { agent: 'elephant', target: 'brief.md' });
+    expect(r2.body.context.feedback).toEqual([]);
+  });
+
+  it('lifecycle: morning holds specify and plan, noon holds build and verify', async () => {
+    const meta = (await call('po', 'GET', '/api/meta')).body;
+    expect(meta.phases.map((p: { key: string }) => p.key)).toEqual(['sunrise', 'morning', 'noon', 'sunset', 'midnight']);
+    expect(meta.phases.find((p: { key: string }) => p.key === 'morning').stages).toEqual(['specify', 'plan']);
+    expect(meta.phases.find((p: { key: string }) => p.key === 'noon').stages).toEqual(['build', 'verify']);
+  });
+
+  it('noon loops: a rejected G3 sends the work back to build with the reason for the builder', async () => {
+    const w = (await call('dev', 'POST', '/api/projects/BEH/work-items', { title: 'Retry button', flow_key: 'flow-lite' })).body;
+    expect(w.stage).toBe('plan');
+    await call('dev', 'POST', `/api/work-items/${w.id}/steps/ticket`, { status: 'done' });
+    const built = await call('dev', 'POST', `/api/work-items/${w.id}/steps/build`, { status: 'done' });
+    expect(built.body.stage).toBe('verify');
+    const v = await call('dev', 'POST', `/api/work-items/${w.id}/runs`, { stepId: 'verify' });
+    await waitFor(async () => (await call('dev', 'GET', `/api/runs/${v.body.id}`)).body.status !== 'running');
+
+    const rej = await call('dev', 'POST', `/api/work-items/${w.id}/gates/g3`, { role: 'dev', decision: 'reject', comment: 'No test for the offline case.' });
+    expect(rej.body.status).toBe('iterated');
+    const after = (await call('dev', 'GET', `/api/work-items/${w.id}`)).body;
+    expect(after.stage).toBe('build');
+    expect(after.iteration).toBe(2);
+    expect(after.gates.find((g: { step_id: string }) => g.step_id === 'g3')).toMatchObject({ status: 'pending', signoffs: [] });
+    const log = after.artifacts.find((a: { path: string }) => a.path === 'iterations.md');
+    const content = (await call('dev', 'GET', `/api/artifacts/${log.id}`)).body.content;
+    expect(content).toContain('## Iteration 2');
+    expect(content).toContain('No test for the offline case.');
+
+    const b = await call('dev', 'POST', `/api/work-items/${w.id}/runs`, { stepId: 'build' });
+    expect(b.body.context.documents.map((d: { path: string }) => d.path)).toContain('iterations.md');
+  });
+
+  it('iterating a sliced feature adds a fix slice instead of reopening finished slices', async () => {
+    expect((await call('dev', 'POST', `/api/work-items/${itemId}/iterate`, { reason: 'too early' })).status).toBe(409);
+    // A feature whose slices are built: everything up to verify is done and its gates approved.
+    const f = (await call('po', 'POST', '/api/projects/BEH/work-items', { title: 'Sync engine', flow_key: 'flow-feature' })).body;
+    const kid = (await call('po', 'POST', '/api/projects/BEH/work-items', { title: 'Slice 1', flow_key: 'flow-lite', parent_id: f.id })).body;
+    await sql`update work_items set status = 'done', stage = 'done' where id = ${kid.id}`;
+    const order = ['discover', 'shape', 'specify', 'plan', 'build'];
+    const flow = (await call('po', 'GET', `/api/work-items/${f.id}`)).body.flow;
+    const early = flow.steps.filter((s: { stage: string }) => order.includes(s.stage)).map((s: { id: string }) => s.id);
+    await sql`update work_item_steps set status = 'done' where work_item_id = ${f.id} and step_id = any(${early})`;
+    await sql`update gates set status = 'approved' where work_item_id = ${f.id} and step_id = any(${early})`;
+    const moved = await call('po', 'POST', `/api/work-items/${f.id}/steps/verify-whole`, { status: 'active' });
+    expect(moved.body.stage).toBe('verify');
+
+    const r = await call('dev', 'POST', `/api/work-items/${f.id}/iterate`, { reason: 'Sync conflict loses the newer edit.' });
+    expect(r.status).toBe(200);
+    const after = (await call('po', 'GET', `/api/work-items/${f.id}`)).body;
+    expect(after.children).toHaveLength(2);
+    expect(after.children.at(-1).title).toMatch(/^Iteration 2: Sync conflict/);
+    expect(after.stage).toBe('build');
+    expect((await call('dev', 'POST', `/api/work-items/${f.id}/iterate`, { reason: '' })).status).toBe(400);
+  });
+
+  it('hierarchy: horizon > arc > day > slice > spark, rolled up bottom-up', async () => {
+    const post = async (body: object) => (await call('po', 'POST', '/api/projects/BEH/work-items', body)).body;
+    const horizon = await post({ title: 'Teams trust what ships', level: 'horizon' });
+    expect(horizon).toMatchObject({ level: 'horizon', flow_key: 'none' });
+    const arc = await post({ title: 'Offline-first editing', parent_id: horizon.id });
+    expect(arc.level).toBe('arc');
+    const day = await post({ title: 'Queue edits while offline', flow_key: 'flow-feature', parent_id: arc.id });
+    expect(day.level).toBe('day');
+    const slice = await post({ title: 'Persist the queue', flow_key: 'flow-lite', parent_id: day.id });
+    expect(slice.level).toBe('slice');
+    const spark = await post({ title: 'Pick a storage key', parent_id: slice.id });
+    expect(spark).toMatchObject({ level: 'spark', flow_key: 'none', stage: 'build' });
+
+    // Levels only go down.
+    expect((await call('po', 'POST', '/api/projects/BEH/work-items', { title: 'x', level: 'arc', parent_id: day.id })).status).toBe(400);
+    // Containers roll up: the horizon is as far along as its least advanced open child.
+    let h = (await call('po', 'GET', `/api/work-items/${horizon.id}`)).body;
+    expect(h.stage).toBe('discover');
+    expect(h.children.map((c: { id: string }) => c.id)).toEqual([arc.id]);
+    // Only sparks are ticked; ticking it rolls up.
+    expect((await call('po', 'PATCH', `/api/work-items/${day.id}`, { status: 'done' })).status).toBe(400);
+    expect((await call('po', 'PATCH', `/api/work-items/${spark.id}`, { status: 'done' })).status).toBe(200);
+    expect((await call('po', 'GET', `/api/work-items/${spark.id}`)).body).toMatchObject({ status: 'done', stage: 'done' });
+    // Bottom-up: a spark knows its whole why chain.
+    const s = (await call('po', 'GET', `/api/work-items/${spark.id}`)).body;
+    expect(s.ancestors.map((a: { level: string }) => a.level)).toEqual(['horizon', 'arc', 'day', 'slice']);
+    // Re-parenting checks levels and cycles.
+    expect((await call('po', 'PATCH', `/api/work-items/${arc.id}`, { parent_id: slice.id })).status).toBe(400);
+    expect((await call('po', 'PATCH', `/api/work-items/${day.id}`, { parent_id: horizon.id })).status).toBe(200);
+    h = (await call('po', 'GET', `/api/work-items/${horizon.id}`)).body;
+    expect(h.children).toHaveLength(2);
+    // Containers have no board stage of their own.
+    expect((await call('po', 'POST', `/api/work-items/${arc.id}/move`, { stage: 'build' })).status).toBe(400);
+    // Agents get the why chain.
+    const r = await call('po', 'POST', `/api/work-items/${slice.id}/runs`, { agent: 'elephant', target: 'notes.md' });
+    await waitFor(async () => (await call('po', 'GET', `/api/runs/${r.body.id}`)).body.status !== 'running');
+    expect((await call('po', 'GET', `/api/runs/${r.body.id}`)).body.status).toBe('succeeded');
+  });
 });

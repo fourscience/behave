@@ -1,5 +1,6 @@
 import { config } from './config.ts';
-import { migrate } from './db.ts';
+import { migrate, sql } from './db.ts';
+import { recompute } from './workitems.ts';
 import { startHub } from './hub.ts';
 import { seedBuiltins } from './library.ts';
 import { buildApp } from './app.ts';
@@ -7,6 +8,8 @@ import { buildApp } from './app.ts';
 await migrate();
 const n = await seedBuiltins();
 await startHub();
+// Built-in flows can change between versions (new stages, new steps): bring open items up to date.
+for (const { id } of await sql`select id from work_items where status = 'active'`) await recompute(id).catch(() => undefined);
 const app = await buildApp({ logger: true });
 await app.listen({ port: config.port, host: config.host });
 app.log.info(`Behave API on :${config.port} (${n} built-in library items from ${config.toolkitDir})`);

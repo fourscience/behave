@@ -2,6 +2,7 @@
 // boundary, so each agent only gets what its role allows. The goldfish never
 // sees the author's thread, plans or handoffs; the builder gets one ticket.
 // What each run saw is stored as a manifest on the run, for audit.
+import { openFeedback, formatFeedback, FEEDBACK_RULES } from '../feedback.ts';
 import { sql } from '../db.ts';
 import { publish } from '../hub.ts';
 import { logActivity } from '../activity.ts';
@@ -10,7 +11,7 @@ import { getLibraryItem, parseFrontmatter, skillBody } from '../library.ts';
 import { SKILL_ARTIFACT, type AgentName, type FlowStep } from '../domain.ts';
 import { getOrCreateArtifact, resolvePath, writeVersion } from '../artifacts.ts';
 import { generate, modelFor, type ChatTurn, type ProviderRow, type Tier } from './providers.ts';
-import { getWorkItem, type WorkItem } from '../workitems.ts';
+import { ancestors, getWorkItem, type WorkItem } from '../workitems.ts';
 import { prDiffForWorkItem } from '../integrations/index.ts';
 
 type Doc = { path: string; content: string; version?: number };
@@ -18,8 +19,8 @@ type Doc = { path: string; content: string; version?: number };
 export const CONTEXT_POLICY: Record<AgentName, { sees: string; never: string; thread: boolean; writes: boolean }> = {
   elephant: { sees: 'every artifact of the work item, the glossary, ADR titles and the thread', never: '-', thread: true, writes: true },
   scout: { sees: 'glossary, ADRs and the work item artifacts (read-only research)', never: 'the thread', thread: false, writes: true },
-  builder: { sees: 'its ticket, the parent spec and examples, the glossary', never: 'the thread, other slices, reviews', thread: false, writes: true },
-  goldfish: { sees: 'only the artifacts under review, the glossary, ADRs and (verify) the PR diff', never: "the author's thread, plans, handoffs, build notes, earlier reviews", thread: false, writes: true },
+  builder: { sees: 'its ticket, the parent spec and examples, the glossary, and why earlier iterations were sent back (iterations.md)', never: 'the thread, other slices, reviews', thread: false, writes: true },
+  goldfish: { sees: 'only the artifacts under review, the glossary, ADRs and (verify) the PR diff', never: "the author's thread, plans, handoffs, build notes, earlier reviews, human comments", thread: false, writes: true },
   scribe: { sees: 'all artifacts and the activity log (facts only)', never: 'the thread', thread: false, writes: true },
 };
 
@@ -49,7 +50,7 @@ async function buildContext(agent: AgentName, w: WorkItem | null, projectId: str
       docs.push(...glossary, ...project.filter((d) => d.path.startsWith('docs/adr/')), ...mine);
       break;
     case 'builder': {
-      const wanted = new Set(['ticket.md', 'report.md', 'debug-log.md', 'spec.md', 'examples.md', target ?? '']);
+      const wanted = new Set(['ticket.md', 'report.md', 'debug-log.md', 'spec.md', 'examples.md', 'iterations.md', target ?? '']);
       docs.push(...glossary, ...mine.filter((d) => wanted.has(d.path)));
       excluded.push(...mine.filter((d) => !wanted.has(d.path)).map((d) => d.path));
       if (w.parent_id) {
@@ -142,6 +143,11 @@ export async function startRun(input: StartRun) {
     if (authors.some((a) => a.model === model)) ctx.warnings.push(`Same model (${model}) wrote the reviewed artifacts: correlated blind spots. Prefer a different provider for the goldfish (Settings).`);
   }
 
+  // Open human comments on the documents this agent may see (never for the goldfish: it reviews cold).
+  const feedback = w && agent !== 'goldfish'
+    ? await openFeedback(w.id, ctx.docs.filter((d) => !d.path.startsWith('parent/')).map((d) => d.path).concat(resolved?.path ?? []))
+    : [];
+
   let thread: ChatTurn[] = [];
   if (CONTEXT_POLICY[agent].thread && w) {
     const msgs = await sql`
@@ -164,8 +170,14 @@ export async function startRun(input: StartRun) {
   ].filter(Boolean).join('\n');
 
   const docBlock = ctx.docs.map((d) => `<document path="${d.path}">\n${d.content}\n</document>`).join('\n\n');
-  const header = w ? `Work item #${w.number}: ${w.title}\nFlow: ${w.flow_key}, tier ${w.tier}, stage ${w.stage}\n${w.summary}` : '';
-  const ask = [header, docBlock ? `\n${docBlock}` : '', step ? `\nCurrent step: ${step.title}` : '', input.instructions ? `\nInstructions from the human: ${input.instructions}` : ''].join('\n');
+  const why = w ? await ancestors(w) : [];
+  const header = w ? [
+    `${w.level[0].toUpperCase()}${w.level.slice(1)} #${w.number}: ${w.title}`,
+    `Flow: ${w.flow_key}, tier ${w.tier}, stage ${w.stage}`,
+    w.summary,
+    why.length ? `\nWhy this exists (top first):\n${why.map((a) => `- ${a.level} #${a.number} ${a.title}${a.summary ? `: ${a.summary}` : ''}`).join('\n')}` : '',
+  ].filter(Boolean).join('\n') : '';
+  const ask = [header, docBlock ? `\n${docBlock}` : '', step ? `\nCurrent step: ${step.title}` : '', feedback.length ? `\n# Open human feedback\n${FEEDBACK_RULES}\n${formatFeedback(feedback)}` : '', input.instructions ? `\nInstructions from the human: ${input.instructions}` : ''].join('\n');
   const messages: ChatTurn[] = input.chat ? [{ role: 'user', content: ask + '\n\n(Thread follows.)' }, { role: 'assistant', content: 'Understood.' }, ...thread] : [{ role: 'user', content: ask }];
   if (messages[messages.length - 1].role !== 'user') messages.push({ role: 'user', content: input.instructions ?? 'Continue.' });
 
@@ -174,6 +186,7 @@ export async function startRun(input: StartRun) {
     documents: ctx.docs.map((d) => ({ path: d.path, version: d.version ?? null, chars: d.content.length })),
     excluded: ctx.excluded,
     thread: thread.length,
+    feedback: feedback.map((f) => ({ id: f.id, path: f.path, author: f.author })),
     warnings: ctx.warnings,
     policy: CONTEXT_POLICY[agent],
   };
@@ -187,7 +200,7 @@ export async function startRun(input: StartRun) {
 
   void execute(run.id, provider, {
     tier, system, messages, w, resolved, chat: !!input.chat, userId: input.userId, projectId: input.projectId, agent, skill, modes,
-    mock: { agent, skill, skillBody: skillItem ? skillBody(skillItem.content) : undefined, modes, documents: [...ctx.docs, { path: '#thread', content: thread.map((t) => t.content).join('\n') }], target: resolved?.path, lastUserMessage: input.instructions ?? [...thread].reverse().find((t) => t.role === 'user')?.content },
+    mock: { agent, skill, skillBody: skillItem ? skillBody(skillItem.content) : undefined, modes, documents: [...ctx.docs, { path: '#thread', content: thread.map((t) => t.content).join('\n') }], feedback: feedback.filter((f) => f.path === resolved?.path).map((f) => ({ author: f.author, quote: f.quote, body: f.body })), target: resolved?.path, lastUserMessage: input.instructions ?? [...thread].reverse().find((t) => t.role === 'user')?.content },
   });
   return run;
 }

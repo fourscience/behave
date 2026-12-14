@@ -17,7 +17,7 @@ export function HomePage() {
     <div className="flex h-full flex-col">
       <TopBar />
       <main className="mx-auto w-full max-w-6xl flex-1 p-6">
-        <PageHeader title="Your work" subtitle="Sunrise to midnight: every idea goes through discover, build, release and learn, with humans at the gates."
+        <PageHeader title="Your work" subtitle="Sunrise to midnight: every idea is shaped, planned, built and verified (and iterated), released and learned from, with humans at the gates."
           actions={<button className="btn btn-primary" onClick={() => setCreating(true)}><Plus size={15} />New project</button>} />
         <div className="grid gap-6 lg:grid-cols-3">
           <section className="lg:col-span-2">

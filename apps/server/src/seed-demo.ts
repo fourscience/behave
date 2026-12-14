@@ -102,9 +102,9 @@ First load under 500 kB gzipped-equivalent of today's 423 kB by lazy-loading the
 Server-side rendering.
 `, 'dev');
 
-    await item('Verify Jira and Bitbucket integrations against live sites', 'flow-feature',
+    const jira = await item('Verify Jira and Bitbucket integrations against live sites', 'flow-feature',
       'Both clients are written to the public APIs but were only exercised against GitHub. Prove them on real sites before anyone relies on them.', 'qa');
-    await item('Decide: Supabase Realtime or plain Postgres LISTEN/NOTIFY', 'flow-spike',
+    const spike = await item('Decide: Supabase Realtime or plain Postgres LISTEN/NOTIFY', 'flow-spike',
       'Time-boxed spike. Today we use plain Postgres; see docs/adr/0001-stack.md in the repo.', 'po');
     const bug = await item('Run deltas stop streaming after a socket reconnect', 'flow-bug',
       'If the WebSocket reconnects while an agent run is streaming, the run box stays empty until the run finishes.', 'qa');
@@ -120,6 +120,24 @@ The run box resumes streaming.
 ## Actual
 It stays empty until the run finishes, then shows the full output.
 `, 'qa');
+
+    // Hierarchy: one horizon, three arcs, the days above under them, and a few sparks.
+    const make = (body: object) => call('po', 'POST', '/api/projects/BEH/work-items', body);
+    const horizon = await make({ level: 'horizon', title: 'Teams run their whole delivery in Behave',
+      summary: 'From idea to measured outcome without leaving the workspace: humans orchestrate, agents work, humans review.' });
+    const arcs = {
+      scale: await make({ level: 'arc', parent_id: horizon.id, title: 'Reliable at team scale', summary: 'Several instances, flaky networks, many editors.' }),
+      tools: await make({ level: 'arc', parent_id: horizon.id, title: 'Plugs into the tools teams already use', summary: 'Jira, Bitbucket, GitHub and coding agents.' }),
+      fast: await make({ level: 'arc', parent_id: horizon.id, title: 'Fast and light to open', summary: 'First load and navigation feel instant.' }),
+    };
+    const under = (id: string, parent_id: string) => call('po', 'PATCH', `/api/work-items/${id}`, { parent_id });
+    await under(scale.id, arcs.scale.id);
+    await under(spike.id, arcs.scale.id);
+    await under(bug.id, arcs.scale.id);
+    await under(jira.id, arcs.tools.id);
+    await under(split.id, arcs.fast.id);
+    for (const title of ['Measure the current chunk sizes', 'Lazy-load the doc editor', 'Add a bundle-size check to CI'])
+      await call('dev', 'POST', '/api/projects/BEH/work-items', { level: 'spark', parent_id: split.id, title });
 
     console.log('Seeded project BEH with', people.length, 'people. Sign in with any of:');
     for (const p of people) console.log(`  ${p.email} / ${password}  (${p.roles.join(', ')})`);
