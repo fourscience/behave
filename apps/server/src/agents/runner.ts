@@ -13,15 +13,19 @@ import { getOrCreateArtifact, resolvePath, writeVersion } from '../artifacts.ts'
 import { generate, modelFor, type ChatTurn, type ProviderRow, type Tier } from './providers.ts';
 import { ancestors, getWorkItem, type WorkItem } from '../workitems.ts';
 import { prDiffForWorkItem } from '../integrations/index.ts';
+import { referencesFor, sourcesBrief } from '../sources.ts';
+import { slugify } from '../artifacts.ts';
+
+const MAX_REFS = 300_000;
 
 type Doc = { path: string; content: string; version?: number };
 
 export const CONTEXT_POLICY: Record<AgentName, { sees: string; never: string; thread: boolean; writes: boolean }> = {
-  elephant: { sees: 'every artifact of the work item, the glossary, ADR titles and the thread', never: '-', thread: true, writes: true },
-  scout: { sees: 'glossary, ADRs and the work item artifacts (read-only research)', never: 'the thread', thread: false, writes: true },
-  builder: { sees: 'its ticket, the parent spec and examples, the glossary, and why earlier iterations were sent back (iterations.md)', never: 'the thread, other slices, reviews', thread: false, writes: true },
-  goldfish: { sees: 'only the artifacts under review, the glossary, ADRs and (verify) the PR diff', never: "the author's thread, plans, handoffs, build notes, earlier reviews, human comments", thread: false, writes: true },
-  scribe: { sees: 'all artifacts and the activity log (facts only)', never: 'the thread', thread: false, writes: true },
+  elephant: { sees: 'every artifact of the work item, references attached for agents (Confluence, repo files, issues) here, on its parents or the project, the glossary, ADR titles and the thread', never: '-', thread: true, writes: true },
+  scout: { sees: 'glossary, ADRs, the work item artifacts and attached references (read-only research)', never: 'the thread', thread: false, writes: true },
+  builder: { sees: 'its ticket, the parent spec and examples, the glossary, attached references, the repositories it works in, and why earlier iterations were sent back (iterations.md)', never: 'the thread, other slices, reviews', thread: false, writes: true },
+  goldfish: { sees: 'only the artifacts under review, the glossary, ADRs and (verify) the PR diff', never: "the author's thread, plans, handoffs, build notes, earlier reviews, human comments, external references (import a page as a doc to have it reviewed)", thread: false, writes: true },
+  scribe: { sees: 'all artifacts, attached references and the activity log (facts only)', never: 'the thread', thread: false, writes: true },
 };
 
 async function projectDocs(projectId: string, opts: { adrBodies: boolean }) {
@@ -82,6 +86,17 @@ async function buildContext(agent: AgentName, w: WorkItem | null, projectId: str
       }
       break;
     }
+  }
+  // External references (Confluence pages, repo files, issues) marked "for agents", inherited down the hierarchy.
+  const refs = await referencesFor(w, { content: true, onlyInContext: true });
+  let budget = MAX_REFS;
+  for (const r of refs) {
+    const path = `ref/${r.source ?? 'web'}/${slugify(r.title).slice(0, 60) || r.id.slice(0, 8)}.md`;
+    if (agent === 'goldfish') { excluded.push(path); continue; }
+    const body = `Source: ${r.url}${r.state ? ` (${r.state})` : ''}, attached to ${r.origin}\n\n${r.content}`;
+    if (body.length > budget) { warnings.push(`Reference "${r.title}" left out: over the ${MAX_REFS} character budget for references`); continue; }
+    budget -= body.length;
+    docs.push({ path, content: body });
   }
   return { docs, excluded: [...new Set(excluded)], warnings };
 }
@@ -176,7 +191,8 @@ export async function startRun(input: StartRun) {
     `Flow: ${w.flow_key}, tier ${w.tier}, stage ${w.stage}`,
     w.summary,
     why.length ? `\nWhy this exists (top first):\n${why.map((a) => `- ${a.level} #${a.number} ${a.title}${a.summary ? `: ${a.summary}` : ''}`).join('\n')}` : '',
-  ].filter(Boolean).join('\n') : '';
+    agent !== 'goldfish' ? `\n${await sourcesBrief(w)}` : '',
+  ].filter((x) => x.trim()).join('\n') : '';
   const ask = [header, docBlock ? `\n${docBlock}` : '', step ? `\nCurrent step: ${step.title}` : '', feedback.length ? `\n# Open human feedback\n${FEEDBACK_RULES}\n${formatFeedback(feedback)}` : '', input.instructions ? `\nInstructions from the human: ${input.instructions}` : ''].join('\n');
   const messages: ChatTurn[] = input.chat ? [{ role: 'user', content: ask + '\n\n(Thread follows.)' }, { role: 'assistant', content: 'Understood.' }, ...thread] : [{ role: 'user', content: ask }];
   if (messages[messages.length - 1].role !== 'user') messages.push({ role: 'user', content: input.instructions ?? 'Continue.' });

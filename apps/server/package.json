@@ -22,12 +22,15 @@
     "lib0": "^0.2.121",
     "postgres": "^3.4.11",
     "tsx": "^4.23.16",
+    "turndown": "^7.2.5",
+    "turndown-plugin-gfm": "^1.0.2",
     "y-protocols": "^1.0.7",
     "yjs": "^13.6.33",
     "zod": "^3.25.76"
   },
   "devDependencies": {
     "@types/node": "^22.20.8",
+    "@types/turndown": "^5.0.6",
     "@types/ws": "^8.18.2",
     "typescript": "^5.9.3",
     "vitest": "^3.2.7"

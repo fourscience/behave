@@ -1,3 +1,4 @@
+import { assertAreas, effectiveAreas, referencesFor } from '../sources.ts';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { sql } from '../db.ts';
@@ -44,12 +45,16 @@ export function workRoutes(app: FastifyInstance) {
     const body = z.object({
       title: z.string().min(1).max(200),
       summary: z.string().default(''),
-      flow_key: z.string().default('flow-lite'),
+      flow_key: z.string().default(''),
       tier: z.enum(['lite', 'standard', 'risky']).optional(),
       parent_id: z.string().uuid().nullish(),
       level: z.enum(LEVEL_KEYS as [Level, ...Level[]]).optional(),
+      areas: z.array(z.string()).default([]),
     }).parse(req.body);
-    return createWorkItem({ projectId: pid, userId: user.id, title: body.title, summary: body.summary, flowKey: body.flow_key, tier: body.tier, parentId: body.parent_id, level: body.level });
+    await assertAreas(pid, body.areas);
+    const w = await createWorkItem({ projectId: pid, userId: user.id, title: body.title, summary: body.summary, flowKey: body.flow_key, tier: body.tier, parentId: body.parent_id, level: body.level });
+    if (body.areas.length) await sql`update work_items set areas = ${body.areas} where id = ${w.id}`;
+    return { ...w, areas: body.areas };
   });
 
   app.get('/api/work-items/:id', async (req) => {
@@ -67,10 +72,14 @@ export function workRoutes(app: FastifyInstance) {
         (select count(*)::int from work_items g where g.parent_id = c.id and g.status = 'done') as children_done
       from work_items c left join users u on u.id = c.assignee_id where c.parent_id = ${w.id} and c.status <> 'dropped' order by c.position, c.number`;
     const parent = w.parent_id ? (await sql`select id, number, title from work_items where id = ${w.parent_id}`)[0] : null;
-    const links = await sql`select * from external_links where work_item_id = ${w.id} order by updated_at desc`;
+    const links = await sql`
+      select l.id, l.kind, l.external_id, l.url, l.title, l.state, l.in_context, l.fetched_at, l.artifact_path, length(l.content)::int as chars, s.name as source
+      from external_links l left join integrations s on s.id = l.source_id where l.work_item_id = ${w.id} order by l.updated_at desc`;
+    const inherited = (await referencesFor(w, { content: false, onlyInContext: false })).filter((r) => r.origin !== 'this item');
+    const sources = await sql`select id, kind, name, purposes from integrations where project_id = ${w.project_id} order by kind, name`;
     const [project] = await sql`select key, name from projects where id = ${w.project_id}`;
     const [assignee] = w.assignee_id ? await sql`select id, name from users where id = ${w.assignee_id}` : [null];
-    return { ...w, project, assignee, flow, steps, gates: await gatesForItem(w.id), artifacts, children, parent, ancestors: await ancestors(w), links, me: member };
+    return { ...w, project, assignee, flow, steps, gates: await gatesForItem(w.id), artifacts, children, parent, ancestors: await ancestors(w), links, inherited_refs: inherited, sources, effective_areas: await effectiveAreas(w), me: member };
   });
 
   app.patch('/api/work-items/:id', async (req) => {
@@ -83,14 +92,16 @@ export function workRoutes(app: FastifyInstance) {
       status: z.enum(['active', 'dropped', 'done']).optional(),
       position: z.number().optional(),
       parent_id: z.string().uuid().nullable().optional(),
+      areas: z.array(z.string()).optional(),
     }).parse(req.body);
+    if (body.areas) await assertAreas(w.project_id, body.areas);
     if (body.status === 'done' && w.level !== 'spark') throw httpError(400, 'Only sparks are ticked done; everything else finishes through its flow or its children');
     if (body.parent_id !== undefined) await reparent(w, body.parent_id, user.id);
     await sql`
       update work_items set title = coalesce(${body.title ?? null}, title), summary = coalesce(${body.summary ?? null}, summary),
         assignee_id = ${body.assignee_id === undefined ? sql`assignee_id` : body.assignee_id},
         tier = coalesce(${body.tier ?? null}, tier), status = coalesce(${body.status ?? null}, status),
-        position = coalesce(${body.position ?? null}, position), updated_at = now()
+        position = coalesce(${body.position ?? null}, position), areas = coalesce(${body.areas ?? null}, areas), updated_at = now()
       where id = ${w.id}`;
     if (body.status) await recompute(w.id);
     const changed = Object.keys(body).filter((k) => k !== 'position' && k !== 'parent_id');
