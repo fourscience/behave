@@ -57,7 +57,7 @@ export function ProjectLayout() {
     <div className="flex h-full flex-col">
       <TopBar onMenu={() => setMenu(true)}>
         <span className="rounded bg-stone-900 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-white">{p.key}</span>
-        <span className="truncate font-medium">{p.name}</span>
+        <span className="hidden truncate font-medium sm:inline">{p.name}</span>
         <div className="ml-auto hidden -space-x-1.5 sm:flex" aria-label="People here now">
           {people.map((u) => <Avatar key={u.userId} name={u.name} size={24} ring />)}
         </div>

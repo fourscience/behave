@@ -20,7 +20,7 @@ export function ProfilePage() {
       <TopBar />
       <main className="mx-auto w-full max-w-3xl p-4 sm:p-6">
         <PageHeader title={me.data?.user?.name} subtitle={me.data?.user?.email + (me.data?.user?.is_admin ? ' · instance admin' : '')} />
-        <section className="card p-5">
+        <section className="card p-4 sm:p-5">
           <h2 className="mb-1 flex items-center gap-2 font-semibold"><KeyRound size={16} />API tokens for harnesses</h2>
           <p className="mb-4 text-sm text-stone-600">Claude Code, GitHub Copilot, Codex or CI connect to Helion over MCP with a personal token. They act as you, with your project permissions. Agents can read tickets and write artifacts, but cannot decide gates.</p>
           <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); create.mutate(); }}>

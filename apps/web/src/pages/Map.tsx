@@ -78,19 +78,20 @@ function Row({ n, indent, visible, projectKey, onAdd }: { n: Node; indent: numbe
   const next = LEVEL_ORDER[Math.min(LEVEL_ORDER.indexOf(n.level) + 1, 4)];
   return (
     <>
-      <div className="group flex items-center gap-2 px-3 py-1.5 text-sm hover:bg-stone-50" style={{ paddingLeft: 12 + indent * 22 }}>
+      <div className="group flex items-center gap-1.5 py-1.5 pl-[calc(8px+var(--i)*12px)] pr-2 text-sm hover:bg-stone-50 sm:gap-2 sm:pl-[calc(12px+var(--i)*22px)] sm:pr-3" style={{ ['--i' as string]: indent }}>
         <button className="w-4 text-stone-400" onClick={() => setOpen(!open)} aria-label={open ? 'Collapse' : 'Expand'} disabled={!kids.length}>
           {kids.length ? (open ? <ChevronDown size={14} /> : <ChevronRight size={14} />) : null}
         </button>
-        <LevelChip level={n.level} short={indent > 0} />
-        <Link to={`/p/${projectKey}/w/${n.number}`} className={`min-w-0 flex-1 truncate hover:underline ${n.status === 'done' ? 'text-stone-400 line-through' : ''} ${n.level === 'horizon' ? 'font-semibold' : ''}`}>
-          <span className="mr-1.5 font-mono text-[11px] text-stone-400">{projectKey}-{n.number}</span>{n.title}
+        <span className="sm:hidden"><LevelChip level={n.level} short /></span>
+        <span className="hidden sm:inline-flex"><LevelChip level={n.level} short={indent > 0} /></span>
+        <Link to={`/p/${projectKey}/w/${n.number}`} className={`line-clamp-2 min-w-0 flex-1 hover:underline sm:line-clamp-none sm:truncate ${n.status === 'done' ? 'text-stone-400 line-through' : ''} ${n.level === 'horizon' ? 'font-semibold' : ''}`}>
+          <span className="mr-1.5 hidden font-mono text-[11px] text-stone-400 sm:inline">{projectKey}-{n.number}</span>{n.title}
         </Link>
         {n.status === 'done' ? <span className="chip bg-emerald-100 text-emerald-800">done</span> : <StageBadge stage={n.stage} />}
         <span className="hidden w-36 text-right sm:inline">{n.kids.length > 0 && <RollupBar {...r} />}</span>
-        <span className="w-5">{n.assignee_name && <Avatar name={n.assignee_name} size={18} />}</span>
+        <span className="hidden w-5 sm:inline">{n.assignee_name && <Avatar name={n.assignee_name} size={18} />}</span>
         {onAdd && n.level !== 'spark' && (
-          <button className="btn btn-ghost invisible p-1 text-xs group-hover:visible" title={`Add a ${LEVEL_STYLE[next].label.toLowerCase()}`} onClick={() => onAdd({ parentId: n.id, level: next })}><Plus size={13} /></button>
+          <button className="btn btn-ghost p-1 text-xs md:invisible md:group-hover:visible" title={`Add a ${LEVEL_STYLE[next].label.toLowerCase()}`} onClick={() => onAdd({ parentId: n.id, level: next })}><Plus size={13} /></button>
         )}
       </div>
       {open && kids.map((k) => <Row key={k.id} n={k} indent={indent + 1} visible={visible} projectKey={projectKey} onAdd={onAdd} />)}

@@ -42,7 +42,7 @@ export function AuthPage({ mode, invite }: { mode: 'login' | 'signup'; invite?: 
           <Logo />
           <p className="text-sm text-stone-500">Humans orchestrate. Agents work. Humans review.</p>
         </div>
-        <form className="card space-y-3 p-5 shadow-sm" onSubmit={(e) => { e.preventDefault(); submit.mutate(); }}>
+        <form className="card space-y-3 p-4 sm:p-5 shadow-sm" onSubmit={(e) => { e.preventDefault(); submit.mutate(); }}>
           <h1 className="text-lg font-semibold">{first ? 'Set up Helion' : m === 'login' ? 'Sign in' : 'Create your account'}</h1>
           {first && <p className="text-sm text-stone-500">You are the first user, so you become the instance admin.</p>}
           {m === 'signup' && (
@@ -82,7 +82,7 @@ export function InvitePage() {
   );
   return (
     <div className="grid min-h-full place-items-center p-4">
-      <div className="card w-full max-w-sm space-y-3 p-5">
+      <div className="card w-full max-w-sm space-y-3 p-4 sm:p-5">
         <h1 className="text-lg font-semibold">Join {inv.data.project_name}</h1>
         <p className="text-sm text-stone-600">Access: <b>{inv.data.access}</b></p>
         <div className="flex gap-1">{(inv.data.roles as Role[]).map((r) => <RoleChip key={r} role={r} defs={inv.data.role_defs} />)}</div>

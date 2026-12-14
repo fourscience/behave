@@ -178,8 +178,10 @@ function Header({ w, canEdit, presence }: { w: WorkItem; canEdit: boolean; prese
         <span className="ml-auto flex items-center gap-1">{people.map((p) => <Avatar key={p.userId} name={p.name} size={20} />)}{people.length > 0 && <span>here now</span>}</span>
       </div>
       <div className="mt-1 flex flex-wrap items-center gap-3">
-        <input aria-label="Title" className="min-w-0 basis-full rounded border sm:min-w-64 sm:flex-1 sm:basis-auto border-transparent bg-transparent px-1 text-lg font-semibold hover:border-stone-200 focus:border-stone-400 focus:outline-none" value={title} disabled={!canEdit}
-          onChange={(e) => setTitle(e.target.value)} onBlur={() => title !== w.title && title.trim() && patch.mutate({ title })} />
+        {/* A textarea so long titles wrap on phones; Enter saves instead of adding a line. */}
+        <textarea aria-label="Title" rows={1} className="field-sizing-content min-w-0 basis-full resize-none rounded border border-transparent bg-transparent px-1 text-lg font-semibold leading-snug hover:border-stone-200 focus:border-stone-400 focus:outline-none sm:min-w-64 sm:flex-1 sm:basis-auto" value={title} disabled={!canEdit}
+          onChange={(e) => setTitle(e.target.value.replace(/\n/g, ' '))} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.blur(); } }}
+          onBlur={() => title !== w.title && title.trim() && patch.mutate({ title })} />
         <LevelChip level={w.level} />
         <StageBadge stage={w.stage} />
         {w.iteration > 1 && <span className="chip bg-sky-100 text-sky-800" title="Times noon went around: build, verify, back to build">iteration {w.iteration}</span>}

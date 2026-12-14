@@ -70,7 +70,7 @@ export function OverviewPage() {
                     <div className="text-sm font-medium">{step.title}</div>
                     <div className="truncate text-xs text-stone-500">{key}-{w.number} {w.title} · {byKey[w.flow_key]?.name}</div>
                   </div>
-                  <div className="flex gap-1">{step.owners.map((r) => <RoleChip key={r} role={r} muted={r !== lens} />)}</div>
+                  <div className="flex max-w-24 shrink-0 flex-wrap justify-end gap-1 sm:max-w-none">{step.owners.map((r) => <RoleChip key={r} role={r} muted={r !== lens} />)}</div>
                   <ArrowRight size={14} className="text-stone-300" />
                 </Link>
               ))}

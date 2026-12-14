@@ -25,15 +25,15 @@ export function SettingsPage() {
   return (
     <div className="mx-auto max-w-4xl space-y-6 p-4 sm:p-6">
       <PageHeader title="Settings" />
-      <section className="card space-y-3 p-5">
+      <section className="card space-y-3 p-4 sm:p-5">
         <h2 className="font-semibold">Project</h2>
         <div><label className="label">Name</label><input className="input" disabled={!isAdmin} value={info.name} onChange={(e) => setInfo({ ...info, name: e.target.value })} /></div>
         <div><label className="label">Description</label><textarea className="input" rows={2} disabled={!isAdmin} value={info.description} onChange={(e) => setInfo({ ...info, description: e.target.value })} /></div>
         {isAdmin && <button className="btn btn-primary" onClick={() => patch.mutate(info)}>Save</button>}
       </section>
 
-      <section className="card space-y-3 p-5">
-        <div className="flex items-center justify-between"><h2 className="font-semibold">AI providers</h2>{isAdmin && <button className="btn" onClick={() => setEditing('new')}><Plus size={14} />Add provider</button>}</div>
+      <section className="card space-y-3 p-4 sm:p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="font-semibold">AI providers</h2>{isAdmin && <button className="btn" onClick={() => setEditing('new')}><Plus size={14} />Add provider</button>}</div>
         <p className="text-sm text-stone-600">Each agent has a tier (strong, mid, fast); each provider maps tiers to models. Keys are encrypted at rest. The offline mock lets the whole flow work without keys; it never passes a review by itself.</p>
         <div className="divide-y divide-stone-100">
           {providers.data?.map((p) => (
@@ -86,7 +86,7 @@ function ProviderForm({ p, onClose }: { p?: Provider; onClose: () => void }) {
   return (
     <Modal title={p ? `Edit ${p.name}` : 'Add AI provider'} onClose={onClose}>
       <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid gap-3 sm:grid-cols-2">
           <div><label className="label">Name</label><input className="input" required value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></div>
           <div><label className="label">Kind</label>
             <select className="input" value={f.kind} onChange={(e) => setF({ ...f, kind: e.target.value })}>
@@ -96,7 +96,7 @@ function ProviderForm({ p, onClose }: { p?: Provider; onClose: () => void }) {
         </div>
         {f.kind !== 'mock' && <div><label className="label">Base URL {f.kind === 'openai_compatible' ? '' : '(optional)'}</label><input className="input" placeholder={f.kind === 'openai_compatible' ? 'https://openrouter.ai/api/v1 (or http://localhost:11434/v1)' : ''} value={f.base_url} onChange={(e) => setF({ ...f, base_url: e.target.value })} /></div>}
         {f.kind !== 'mock' && <div><label className="label">API key {p?.has_key && '(leave empty to keep)'}</label><input className="input" type="password" value={f.api_key} onChange={(e) => setF({ ...f, api_key: e.target.value })} /></div>}
-        <div className="grid grid-cols-3 gap-2">
+        <div className="grid gap-2 sm:grid-cols-3">
           {(['strong', 'mid', 'fast'] as const).map((t) => (
             <div key={t}><label className="label">{t} model</label><input className="input font-mono text-xs" placeholder={placeholder[f.kind]?.[t]} value={f.models[t] ?? ''} onChange={(e) => setF({ ...f, models: { ...f.models, [t]: e.target.value } })} /></div>
           ))}
