@@ -4,7 +4,7 @@
 - Date: 2026-12-13
 
 ## Context
-Behave needs accounts, project permissions with roles, realtime updates on boards and threads,
+Helion needs accounts, project permissions with roles, realtime updates on boards and threads,
 co-editing of markdown artifacts, streaming agent output and an MCP endpoint for coding harnesses.
 It must be self-hostable with one command, and small enough that the team (and its agents) can
 change any part of it.
@@ -26,7 +26,7 @@ is possible without a data migration.
 ## Consequences
 - We own session auth, invite flows and password hashing (bcrypt). No SSO yet.
 - Yjs documents are held in memory by the instance that opened them; one instance, or sticky
-  routing by artifact id, until BEH-1 ("Scale realtime collaboration across server instances") lands.
+  routing by artifact id, until HEL-1 ("Scale realtime collaboration across server instances") lands.
 - `NOTIFY` payloads are capped at 8 kB; events carry ids, not content.
 
 ## Revisit when

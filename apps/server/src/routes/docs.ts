@@ -238,7 +238,7 @@ export function docRoutes(app: FastifyInstance) {
     const zip = new JSZip();
     for (const [p, c] of Object.entries(files)) zip.file(p, c);
     const buf = await zip.generateAsync({ type: 'nodebuffer' });
-    reply.header('content-type', 'application/zip').header('content-disposition', `attachment; filename="${key.toLowerCase()}-behave.zip"`);
+    reply.header('content-type', 'application/zip').header('content-disposition', `attachment; filename="${key.toLowerCase()}-helion.zip"`);
     return reply.send(buf);
   });
 

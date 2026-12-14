@@ -30,7 +30,7 @@ export function realtime(app: FastifyInstance) {
 
   app.get('/ws', { websocket: true }, async (socket, req) => {
     const bearer = (req.query as { token?: string }).token;
-    const user = bearer ? undefined : await userFromToken(req.cookies['behave_session']);
+    const user = bearer ? undefined : await userFromToken(req.cookies['helion_session']);
     if (!user) {
       socket.close(4401, 'unauthorized');
       return;

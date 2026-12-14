@@ -10,12 +10,18 @@ import type { Role } from '../lib/types.ts';
 export function Logo({ small }: { small?: boolean }) {
   return (
     <div className="flex items-center gap-2">
-      <svg width={small ? 22 : 30} height={small ? 22 : 30} viewBox="0 0 32 32" aria-hidden>
-        <circle cx="16" cy="19" r="9" fill="#f59e0b" />
-        <rect x="1" y="19" width="30" height="12" fill="#1c1917" />
-        <rect x="4" y="22" width="24" height="1.5" fill="#f59e0b" opacity=".6" />
+      <svg width={small ? 22 : 30} height={small ? 22 : 30} viewBox="0 0 64 64" aria-hidden>
+        <defs>
+          <linearGradient id="helion-sun" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stopColor="#fbbf24" />
+            <stop offset="1" stopColor="#f97316" />
+          </linearGradient>
+        </defs>
+        <rect x="8" y="8" width="13" height="48" rx="6.5" fill="#1c1917" />
+        <rect x="43" y="8" width="13" height="48" rx="6.5" fill="#1c1917" />
+        <circle cx="32" cy="32" r="8" fill="url(#helion-sun)" />
       </svg>
-      <span className={`font-semibold tracking-tight ${small ? 'text-base' : 'text-xl'}`}>behave</span>
+      <span className={`font-semibold tracking-tight ${small ? 'text-base' : 'text-xl'}`}>helion</span>
     </div>
   );
 }
@@ -37,7 +43,7 @@ export function AuthPage({ mode, invite }: { mode: 'login' | 'signup'; invite?: 
           <p className="text-sm text-stone-500">Humans orchestrate. Agents work. Humans review.</p>
         </div>
         <form className="card space-y-3 p-5 shadow-sm" onSubmit={(e) => { e.preventDefault(); submit.mutate(); }}>
-          <h1 className="text-lg font-semibold">{first ? 'Set up Behave' : m === 'login' ? 'Sign in' : 'Create your account'}</h1>
+          <h1 className="text-lg font-semibold">{first ? 'Set up Helion' : m === 'login' ? 'Sign in' : 'Create your account'}</h1>
           {first && <p className="text-sm text-stone-500">You are the first user, so you become the instance admin.</p>}
           {m === 'signup' && (
             <div><label className="label" htmlFor="name">Name</label><input id="name" className="input" required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></div>

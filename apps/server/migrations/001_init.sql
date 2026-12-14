@@ -1,4 +1,4 @@
--- Behave core schema. Plain SQL, applied in order by src/db.ts.
+-- Helion core schema. Plain SQL, applied in order by src/db.ts.
 
 create table users (
   id uuid primary key default gen_random_uuid(),

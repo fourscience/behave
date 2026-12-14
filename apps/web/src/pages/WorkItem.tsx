@@ -340,24 +340,24 @@ function HarnessHandoff({ w, step }: { w: WorkItem; step: FlowStep }) {
   const key = useProjectKey();
   const [h, setH] = useState<'claude' | 'copilot' | 'any'>('claude');
   const ref = `${key}-${w.number}`;
-  const prompt = `Work on ${ref} in Behave (MCP server "behave").
+  const prompt = `Work on ${ref} in Helion (MCP server "helion").
 1. Call get_work_item ${ref} and get_skill ${key} ${step.skill ?? 'tdd-cycle'}. Read the ticket, examples and glossary${w.iteration > 1 ? `, and iterations.md: this is iteration ${w.iteration}, fix what it says first` : ''}.
 2. Follow the skill: do-less first, then ${step.skill ?? 'tdd-cycle'} - one failing test at a time, never delete or weaken a test.
 3. Open a pull request whose title starts with "${ref}:".
 4. write_artifact ${ref} ${step.artifact ?? 'build.md'}: what changed, which examples are covered, what you skipped, open risks.
-5. complete_step ${ref} ${step.id}. Do not review your own work: the goldfish and a human do that in Behave.`;
+5. complete_step ${ref} ${step.id}. Do not review your own work: the goldfish and a human do that in Helion.`;
   const push = useMutation({ mutationFn: () => api(`/api/work-items/${w.id}/push`, { body: { kind: 'github' } }), onSuccess: () => queryClient.invalidateQueries({ queryKey: ['item', w.id] }) });
   return (
     <div className="card space-y-3 p-4">
       <div className="flex items-center gap-2 font-medium"><Hammer size={16} />Build in a harness, in a fresh context</div>
-      <p className="text-sm text-stone-600">Code is written where the code lives. Hand this slice to Claude Code, Copilot or any MCP-capable agent: it pulls the ticket from Behave and writes its notes back. One slice per fresh context.</p>
+      <p className="text-sm text-stone-600">Code is written where the code lives. Hand this slice to Claude Code, Copilot or any MCP-capable agent: it pulls the ticket from Helion and writes its notes back. One slice per fresh context.</p>
       <div className="flex gap-1">
         {(['claude', 'copilot', 'any'] as const).map((x) => <button key={x} className={`btn ${h === x ? 'btn-primary' : ''}`} onClick={() => setH(x)}>{x === 'claude' ? 'Claude Code' : x === 'copilot' ? 'GitHub Copilot' : 'Other harness'}</button>)}
       </div>
       {h === 'claude' && <><p className="text-xs text-stone-500">In the repo (after adding the MCP server from your profile page):</p><CopyBlock text={`claude "${prompt.replace(/"/g, '\\"')}"`} /></>}
       {h === 'copilot' && (
         <div className="space-y-2 text-sm">
-          <p>Create a GitHub issue for this slice and assign it to Copilot, or paste the prompt into Copilot agent mode (with the Behave MCP server in .vscode/mcp.json).</p>
+          <p>Create a GitHub issue for this slice and assign it to Copilot, or paste the prompt into Copilot agent mode (with the Helion MCP server in .vscode/mcp.json).</p>
           <button className="btn" onClick={() => push.mutate()} disabled={push.isPending}><GitPullRequest size={14} />Create GitHub issue</button>
           <ErrorText error={push.error} />
           <CopyBlock text={prompt} />
@@ -646,7 +646,7 @@ function LinksTab({ w, canEdit }: { w: WorkItem; canEdit: boolean }) {
           </form>
           <div className="card space-y-2 p-4">
             <div className="font-medium">Push to a tracker</div>
-            <p className="text-sm text-stone-600">Creates an issue with the ticket or spec and a link back here. Behave stays the source of truth for artifacts and gates.</p>
+            <p className="text-sm text-stone-600">Creates an issue with the ticket or spec and a link back here. Helion stays the source of truth for artifacts and gates.</p>
             <div className="flex flex-wrap gap-2">
               {(['github', 'jira', 'bitbucket'] as const).map((k) => (
                 <span key={k} className="flex gap-1">

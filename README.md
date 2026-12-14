@@ -1,4 +1,4 @@
-# Behave
+<img src="assets/brand/helion-logo-light.svg" alt="Helion" height="48">
 
 A collaborative workspace where **humans orchestrate, agents work, and humans review**. It turns the
 evidence-based method in [`docs/METHOD.md`](docs/METHOD.md) into a realtime web app: projects, work items that
@@ -22,12 +22,12 @@ docker compose up --build        # http://localhost:8787
 pnpm install
 pnpm db:up                       # Postgres on :5433 (docker compose, or a local cluster in .data/pg)
 cp .env.example .env
-pnpm seed:demo                   # optional: the "Behave" project with 4 people and 5 work items
+pnpm seed:demo                   # optional: the "Helion" project with 4 people and 5 work items
 pnpm dev                         # web on http://localhost:5173, API on :8787
 ```
 
 The first account to sign up becomes the instance admin. The demo seed creates
-`po@`, `ba@`, `dev@` and `qa@behave.local` with the password `behave-demo`.
+`po@`, `ba@`, `dev@` and `qa@helion.local` with the password `helion-demo`.
 No AI key is needed: every project starts with an **offline mock** provider, so you can walk the whole
 lifecycle first and add Anthropic, OpenAI or an OpenAI-compatible endpoint (Azure, Ollama, OpenRouter)
 in **Settings** later.
@@ -127,7 +127,7 @@ update through Postgres `LISTEN/NOTIFY`.
   artifacts. Project customizations are included.
 - **MCP**: create a token on your profile, then:
   ```bash
-  claude mcp add --transport http behave http://localhost:8787/mcp --header "Authorization: Bearer bhv_…"
+  claude mcp add --transport http helion http://localhost:8787/mcp --header "Authorization: Bearer hln_…"
   ```
   Tools: `list_projects`, `list_work_items`, `get_work_item`, `get_skill`, `write_artifact`,
   `post_message`, `complete_step`. `complete_step` refuses gates and reviews, which stay with humans.
@@ -148,22 +148,22 @@ apps/server   Fastify API, WebSocket realtime, Yjs rooms, agent runner, MCP, int
 apps/web      React 19 + Vite + Tailwind SPA (board, docs, item lifecycle, reviews, library, settings)
 toolkit/      Source of built-in skills, agents, flows and roles
 docs/adr/     Decisions (start with 0001-stack.md)
-AGENTS.md, CLAUDE.md, .claude/, .github/, skills/, roles/   This repo's own way of working (exported by Behave)
+AGENTS.md, CLAUDE.md, .claude/, .github/, skills/, roles/   This repo's own way of working (exported by Helion)
 ```
 
 ```bash
 pnpm typecheck
-pnpm test        # API tests against TEST_DATABASE_URL (default: postgres://behave@localhost:5433/behave_test)
+pnpm test        # API tests against TEST_DATABASE_URL (default: postgres://helion@localhost:5433/helion_test)
 pnpm build       # builds the SPA into apps/server/public; `pnpm start` serves both on :8787
 ```
 
 ## Known limits (POC)
-- Yjs docs live in the memory of a single instance. Run one instance for now; see BEH-1 in the demo and ADR 0001.
-- Jira and Bitbucket clients follow the public APIs but haven't been tested against live sites yet (BEH-3).
+- Yjs docs live in the memory of a single instance. Run one instance for now; see HEL-1 in the demo and ADR 0001.
+- Jira and Bitbucket clients follow the public APIs but haven't been tested against live sites yet (HEL-3).
 - Email/password auth only: no SSO, and no email delivery (invites are links you copy).
-- The web bundle is a single 1.3 MB chunk (BEH-2).
+- The web bundle is a single 1.3 MB chunk (HEL-2).
 
-## Continuing this project in Behave
-Run `pnpm seed:demo`, sign in as `po@behave.local`, and pick up the work items in the **Behave**
+## Continuing this project in Helion
+Run `pnpm seed:demo`, sign in as `po@helion.local`, and pick up the work items in the **Helion**
 project. They are this repo's own backlog. For each item, use **Download repo files** or the MCP
 server to hand slices to a coding agent in this repository.

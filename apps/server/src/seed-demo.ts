@@ -1,17 +1,17 @@
-// Demo data: a "Behave" project that dogfoods this repo's own next work.
+// Demo data: a "Helion" project that dogfoods this repo's own next work.
 // Idempotent: does nothing if the project already exists. Uses the HTTP API in-process,
 // so every rule (roles, gates, numbering) applies exactly as it does for real users.
-//   DEMO_PASSWORD (default behave-demo) is used for all demo accounts.
+//   DEMO_PASSWORD (default helion-demo) is used for all demo accounts.
 import { sql, migrate } from './db.ts';
 import { seedBuiltins } from './library.ts';
 import { buildApp } from './app.ts';
 
-const password = process.env.DEMO_PASSWORD ?? 'behave-demo';
+const password = process.env.DEMO_PASSWORD ?? 'helion-demo';
 const people = [
-  { key: 'po', email: 'po@behave.local', name: 'Priya (PO)', access: 'admin', roles: ['po', 'pm'] },
-  { key: 'ba', email: 'ba@behave.local', name: 'Ben (BA/UX)', access: 'editor', roles: ['ba', 'ux'] },
-  { key: 'dev', email: 'dev@behave.local', name: 'Dana (Dev)', access: 'editor', roles: ['dev'] },
-  { key: 'qa', email: 'qa@behave.local', name: 'Quinn (QA)', access: 'editor', roles: ['qa'] },
+  { key: 'po', email: 'po@helion.local', name: 'Priya (PO)', access: 'admin', roles: ['po', 'pm'] },
+  { key: 'ba', email: 'ba@helion.local', name: 'Ben (BA/UX)', access: 'editor', roles: ['ba', 'ux'] },
+  { key: 'dev', email: 'dev@helion.local', name: 'Dana (Dev)', access: 'editor', roles: ['dev'] },
+  { key: 'qa', email: 'qa@helion.local', name: 'Quinn (QA)', access: 'editor', roles: ['qa'] },
 ];
 
 await migrate();
@@ -28,9 +28,9 @@ async function call(who: string, method: string, url: string, payload?: unknown)
 }
 
 try {
-  const [exists] = await sql`select 1 from projects where key = 'BEH'`;
+  const [exists] = await sql`select 1 from projects where key = 'HEL'`;
   if (exists) {
-    console.log('Project BEH already exists; nothing to do.');
+    console.log('Project HEL already exists; nothing to do.');
   } else {
     const ids: Record<string, string> = {};
     for (const p of people) {
@@ -41,22 +41,22 @@ try {
       }
     }
     await call('po', 'POST', '/api/projects', {
-      key: 'BEH', name: 'Behave',
+      key: 'HEL', name: 'Helion',
       description: 'The workspace that builds itself: humans orchestrate, agents work, humans review.',
       roles: ['po', 'pm'],
     });
     for (const p of people.slice(1)) {
-      const inv = await call('po', 'POST', '/api/projects/BEH/invites', { access: p.access, roles: p.roles });
+      const inv = await call('po', 'POST', '/api/projects/HEL/invites', { access: p.access, roles: p.roles });
       await call(p.key, 'POST', `/api/invites/${inv.token}/accept`);
     }
 
     const item = (title: string, flow_key: string, summary: string, who = 'po') =>
-      call(who, 'POST', '/api/projects/BEH/work-items', { title, flow_key, summary });
+      call(who, 'POST', '/api/projects/HEL/work-items', { title, flow_key, summary });
     const doc = async (itemId: string, path: string, content: string, who = 'po') => {
       const w = await call(who, 'GET', `/api/work-items/${itemId}`);
       const a = w.artifacts.find((x: { path: string }) => x.path === path);
       if (a) await call(who, 'PUT', `/api/artifacts/${a.id}`, { content, note: 'seed' });
-      else await call(who, 'POST', '/api/projects/BEH/artifacts', { path, content, work_item_id: itemId });
+      else await call(who, 'POST', '/api/projects/HEL/artifacts', { path, content, work_item_id: itemId });
     };
 
     const scale = await item('Scale realtime collaboration across server instances', 'flow-feature',
@@ -122,8 +122,8 @@ It stays empty until the run finishes, then shows the full output.
 `, 'qa');
 
     // Hierarchy: one horizon, three arcs, the days above under them, and a few sparks.
-    const make = (body: object) => call('po', 'POST', '/api/projects/BEH/work-items', body);
-    const horizon = await make({ level: 'horizon', title: 'Teams run their whole delivery in Behave',
+    const make = (body: object) => call('po', 'POST', '/api/projects/HEL/work-items', body);
+    const horizon = await make({ level: 'horizon', title: 'Teams run their whole delivery in Helion',
       summary: 'From idea to measured outcome without leaving the workspace: humans orchestrate, agents work, humans review.' });
     const arcs = {
       scale: await make({ level: 'arc', parent_id: horizon.id, title: 'Reliable at team scale', summary: 'Several instances, flaky networks, many editors.' }),
@@ -137,9 +137,9 @@ It stays empty until the run finishes, then shows the full output.
     await under(jira.id, arcs.tools.id);
     await under(split.id, arcs.fast.id);
     for (const title of ['Measure the current chunk sizes', 'Lazy-load the doc editor', 'Add a bundle-size check to CI'])
-      await call('dev', 'POST', '/api/projects/BEH/work-items', { level: 'spark', parent_id: split.id, title });
+      await call('dev', 'POST', '/api/projects/HEL/work-items', { level: 'spark', parent_id: split.id, title });
 
-    console.log('Seeded project BEH with', people.length, 'people. Sign in with any of:');
+    console.log('Seeded project HEL with', people.length, 'people. Sign in with any of:');
     for (const p of people) console.log(`  ${p.email} / ${password}  (${p.roles.join(', ')})`);
   }
 } finally {

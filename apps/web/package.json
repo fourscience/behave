@@ -1,5 +1,5 @@
 {
-  "name": "@behave/web",
+  "name": "@helion/web",
   "private": true,
   "type": "module",
   "scripts": {

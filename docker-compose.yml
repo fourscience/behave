@@ -3,13 +3,13 @@ services:
   db:
     image: postgres:17
     environment:
-      POSTGRES_USER: behave
-      POSTGRES_PASSWORD: behave
-      POSTGRES_DB: behave
+      POSTGRES_USER: helion
+      POSTGRES_PASSWORD: helion
+      POSTGRES_DB: helion
     ports: ["5434:5432"]
     volumes: [pgdata:/var/lib/postgresql/data]
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U behave"]
+      test: ["CMD-SHELL", "pg_isready -U helion"]
       interval: 2s
       retries: 30
 
@@ -18,7 +18,7 @@ services:
     depends_on:
       db: { condition: service_healthy }
     environment:
-      DATABASE_URL: postgres://behave:behave@db:5432/behave
+      DATABASE_URL: postgres://helion:helion@db:5432/helion
       APP_SECRET: ${APP_SECRET:-change-me-to-a-long-random-string}
       PUBLIC_URL: ${PUBLIC_URL:-http://localhost:8787}
       OPEN_SIGNUP: ${OPEN_SIGNUP:-true}

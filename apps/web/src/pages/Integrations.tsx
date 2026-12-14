@@ -17,7 +17,7 @@ const FIELDS: Record<string, { label: string; fields: [string, string][]; secret
   jira: {
     label: 'Jira Cloud', secret: 'API token',
     fields: [['base_url', 'Site URL (https://you.atlassian.net)'], ['email', 'Account email'], ['project_key', 'Project key'], ['issue_type', 'Issue type (default Task)'], ['subtasks', 'Slices as sub-tasks (true/false)']],
-    help: 'Push work items and slices as Jira issues and pull their status back. Behave keeps the artifacts and gates; Jira keeps the planning view your stakeholders already use.',
+    help: 'Push work items and slices as Jira issues and pull their status back. Helion keeps the artifacts and gates; Jira keeps the planning view your stakeholders already use.',
   },
   bitbucket: {
     label: 'Bitbucket Cloud', secret: 'App password or access token',
@@ -33,10 +33,10 @@ export function IntegrationsPage() {
   const files = useQuery({ queryKey: ['export-files', key], queryFn: () => api<string[]>(`/api/projects/${key}/export/files`) });
   const isAdmin = project.data?.me.access === 'admin';
   const connected = new Set(data.data?.items.map((i) => i.kind));
-  const sync = useMutation({ mutationFn: () => api(`/api/projects/${key}/export/github`, { body: { branch: 'behave/sync' } }) });
+  const sync = useMutation({ mutationFn: () => api(`/api/projects/${key}/export/github`, { body: { branch: 'helion/sync' } }) });
   return (
     <div className="mx-auto max-w-5xl space-y-6 p-6">
-      <PageHeader title="Integrations" subtitle="Connect the tools each role already uses. Behave is the shared record; trackers, repos and AI harnesses plug into it." />
+      <PageHeader title="Integrations" subtitle="Connect the tools each role already uses. Helion is the shared record; trackers, repos and AI harnesses plug into it." />
 
       <section className="card space-y-3 p-5">
         <h2 className="flex items-center gap-2 font-semibold"><Bot size={17} />AI harnesses: Claude Code, GitHub Copilot, Codex, Cursor</h2>
@@ -51,7 +51,7 @@ export function IntegrationsPage() {
         </div>
         {sync.data && <p className="text-sm text-emerald-700">Opened: <a className="underline" href={sync.data.url} target="_blank" rel="noreferrer">{sync.data.url}</a></p>}
         <ErrorText error={sync.error} />
-        <CopyBlock text={`claude mcp add --transport http behave ${location.origin}/mcp --header "Authorization: Bearer <your bhv_ token>"`} />
+        <CopyBlock text={`claude mcp add --transport http helion ${location.origin}/mcp --header "Authorization: Bearer <your hln_ token>"`} />
         <details className="text-xs text-stone-500"><summary className="cursor-pointer">Files in the export</summary><pre className="mt-2 max-h-60 overflow-auto rounded bg-stone-50 p-2">{files.data?.join('\n')}</pre></details>
       </section>
 
