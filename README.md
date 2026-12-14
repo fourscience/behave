@@ -91,6 +91,10 @@ Sparks are a checklist inside their day or slice: they don't hold the day back, 
 It works on a phone: the list is the first screen, the chat opens full-screen, and details slide in from the side.
 The rest of the app adapts too: project navigation and a work item's lifecycle open as drawers on small screens.
 
+**Dark mode:** the sun/moon button in the top bar cycles between following the system, light and dark; the
+choice is remembered per browser. It works by swapping Tailwind's color palettes under a `.dark` class
+(`apps/web/src/index.css`), so components keep using plain classes like `bg-white` and `text-stone-900`.
+
 ### Flows
 Built-in flows come from the toolkit: `flow-lite`, `flow-feature`, `flow-bug`, `flow-migrate`,
 `flow-risky-release` and `flow-spike`. A flow is a list of steps. Each step is a skill run by an agent,

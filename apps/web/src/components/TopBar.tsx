@@ -1,6 +1,7 @@
 import { Link, NavLink } from 'react-router';
 import { useMutation } from '@tanstack/react-query';
-import { LogOut, Menu, MessagesSquare, Wifi, WifiOff } from 'lucide-react';
+import { LogOut, Menu, MessagesSquare, Monitor, Moon, Sun, Wifi, WifiOff } from 'lucide-react';
+import { setTheme, useTheme, type ThemeChoice } from '../lib/theme.ts';
 import { api } from '../lib/api.ts';
 import { queryClient } from '../lib/query.ts';
 import { useConnection, useMe } from '../lib/hooks.ts';
@@ -31,7 +32,19 @@ export function TopBar({ children, onMenu }: { children?: ReactNode; onMenu?: ()
           <span className="hidden sm:inline">{me.data.user.name}</span>
         </Link>
       )}
+      <ThemeButton />
       <button className="btn btn-ghost p-1.5" title="Sign out" onClick={() => logout.mutate()}><LogOut size={15} /></button>
     </header>
   );
+}
+
+const NEXT: Record<ThemeChoice, ThemeChoice> = { system: 'light', light: 'dark', dark: 'system' };
+const THEME_ICON = { system: Monitor, light: Sun, dark: Moon };
+
+/** Cycles system, light and dark. */
+export function ThemeButton() {
+  const theme = useTheme();
+  const Icon = THEME_ICON[theme];
+  const label = `Theme: ${theme === 'system' ? 'follow the system' : theme}. Switch to ${NEXT[theme] === 'system' ? 'follow the system' : NEXT[theme]}.`;
+  return <button className="btn btn-ghost p-1.5" title={label} aria-label={label} onClick={() => setTheme(NEXT[theme])}><Icon size={15} /></button>;
 }

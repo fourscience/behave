@@ -6,6 +6,8 @@ import { Awareness } from 'y-protocols/awareness';
 import { EditorView, basicSetup } from 'codemirror';
 import { EditorState } from '@codemirror/state';
 import { markdown } from '@codemirror/lang-markdown';
+import { HighlightStyle, syntaxHighlighting } from '@codemirror/language';
+import { tags } from '@lezer/highlight';
 import { yCollab } from 'y-codemirror.next';
 import { Eye, Pencil, Columns2, History, Save, MessageSquare, CheckCheck, Trash2, Bot } from 'lucide-react';
 import { api } from '../lib/api.ts';
@@ -25,6 +27,18 @@ const COLORS = ['#e11d48', '#0284c7', '#16a34a', '#9333ea', '#ea580c', '#0d9488'
 export function useArtifact(id?: string) {
   return useQuery({ queryKey: ['artifact', id], queryFn: () => api<Artifact>(`/api/artifacts/${id}`), enabled: !!id });
 }
+
+// Markdown highlighting in palette colors, so it follows light and dark mode (index.css swaps the palette).
+const docHighlight = syntaxHighlighting(HighlightStyle.define([
+  { tag: tags.heading, fontWeight: '600', color: 'var(--color-stone-900)' },
+  { tag: tags.strong, fontWeight: '600' },
+  { tag: tags.emphasis, fontStyle: 'italic' },
+  { tag: tags.strikethrough, textDecoration: 'line-through' },
+  { tag: [tags.link, tags.url], color: 'var(--color-sky-700)' },
+  { tag: tags.monospace, color: 'var(--color-rose-700)' },
+  { tag: tags.quote, color: 'var(--color-stone-500)' },
+  { tag: [tags.processingInstruction, tags.meta, tags.contentSeparator], color: 'var(--color-stone-400)' },
+]));
 
 export function DocEditor({ artifactId, canEdit, projectId, workItemId, onDeleted }: { artifactId: string; canEdit: boolean; projectId: string; workItemId?: string; onDeleted?: () => void }) {
   const me = useMe();
@@ -68,7 +82,7 @@ export function DocEditor({ artifactId, canEdit, projectId, workItemId, onDelete
         parent: host.current!,
         state: EditorState.create({
           doc: ytext.toString(),
-          extensions: [basicSetup, markdown(), EditorView.lineWrapping, yCollab(ytext, awareness), EditorState.readOnly.of(!(editable && canEdit)), EditorView.editable.of(editable && canEdit)],
+          extensions: [basicSetup, markdown(), docHighlight, EditorView.lineWrapping, yCollab(ytext, awareness), EditorState.readOnly.of(!(editable && canEdit)), EditorView.editable.of(editable && canEdit)],
         }),
       });
     });
