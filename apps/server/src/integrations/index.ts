@@ -8,6 +8,7 @@ import { sql } from '../db.ts';
 import { decrypt } from '../crypto.ts';
 import { httpError } from '../auth.ts';
 import type { WorkItem } from '../workitems.ts';
+import { publish } from '../hub.ts';
 
 export type Kind = 'github' | 'jira' | 'bitbucket' | 'confluence';
 export type Purpose = 'context' | 'work' | 'tracker';
@@ -61,6 +62,21 @@ const gh = (i: { token?: string; config: Record<string, string> }) => {
     get: (p: string, accept?: string) => call(`${base}${p}`, { headers, accept }),
     post: (p: string, body: unknown) => call(`${base}${p}`, { method: 'POST', headers, body: JSON.stringify(body) }),
     patch: (p: string, body: unknown) => call(`${base}${p}`, { method: 'PATCH', headers, body: JSON.stringify(body) }),
+    put: (p: string, body: unknown) => call(`${base}${p}`, { method: 'PUT', headers, body: JSON.stringify(body) }),
+  };
+};
+
+/** A GitHub API client for an account token (not tied to one repository): creates repositories. */
+export const githubAccount = (token: string, apiUrl = 'https://api.github.com') => {
+  const base = apiUrl.replace(/\/$/, '');
+  const headers = { authorization: `Bearer ${token}`, 'x-github-api-version': '2022-11-28' };
+  return {
+    me: () => call(`${base}/user`, { headers }) as Promise<{ login: string }>,
+    /** Under the user's own account, or under an organization. */
+    createRepo: (owner: string, login: string, body: { name: string; description: string; private: boolean }) =>
+      call(`${base}${owner.toLowerCase() === login.toLowerCase() ? '/user/repos' : `/orgs/${owner}/repos`}`, {
+        method: 'POST', headers, body: JSON.stringify({ ...body, auto_init: true }),
+      }) as Promise<{ full_name: string; html_url: string; default_branch: string; name: string; owner: { login: string } }>,
   };
 };
 
@@ -101,6 +117,38 @@ export const github = {
     const r = await gh(i).get(`/search/code?per_page=10&q=${encodeURIComponent(`${q} repo:${gh(i).repo}`)}`);
     return (r.items as { path: string; html_url: string }[]).map((x) => ({ external_id: x.path, url: x.html_url, title: x.path, state: '' }));
   },
+  /** Open a PR for a pushed branch, or return the open one for that branch. */
+  async ensurePR(i: Integration & { token?: string }, opts: { branch: string; title: string; body: string }): Promise<Remote> {
+    const api = gh(i);
+    const base = i.config.base_branch || (await api.get(`/repos/${api.repo}`)).default_branch;
+    const pr = await api.post(`/repos/${api.repo}/pulls`, { title: opts.title, head: opts.branch, base, body: opts.body }).catch(async (e) => {
+      const [open] = await api.get(`/repos/${api.repo}/pulls?state=open&head=${encodeURIComponent(`${i.config.owner}:${opts.branch}`)}`);
+      if (!open) throw e;
+      return open;
+    });
+    return { external_id: String(pr.number), url: pr.html_url, title: pr.title, state: pr.state, meta: { branch: opts.branch } };
+  },
+  comment: (i: Integration & { token?: string }, n: string, body: string) => gh(i).post(`/repos/${gh(i).repo}/issues/${n}/comments`, { body }),
+  /** With sha, GitHub refuses the merge if the branch moved since: only the reviewed commit is merged. */
+  merge: (i: Integration & { token?: string }, n: string, title: string, method = 'squash', sha?: string) =>
+    gh(i).put(`/repos/${gh(i).repo}/pulls/${n}/merge`, { merge_method: method, commit_title: title, ...(sha ? { sha } : {}) }) as Promise<{ merged: boolean; sha: string; message: string }>,
+  /** Start a workflow_dispatch run (GitHub Actions runner). */
+  dispatch: (i: Integration & { token?: string }, workflow: string, ref: string, inputs: Record<string, string>) =>
+    gh(i).post(`/repos/${gh(i).repo}/actions/workflows/${encodeURIComponent(workflow)}/dispatches`, { ref, inputs }),
+  /** Commit files straight onto a branch (initial setup of a new repository). */
+  async commitFiles(i: Integration & { token?: string }, files: Record<string, string>, message: string, branch?: string) {
+    const api = gh(i);
+    const target = branch || i.config.base_branch || (await api.get(`/repos/${api.repo}`)).default_branch;
+    const ref = await api.get(`/repos/${api.repo}/git/ref/heads/${target}`);
+    const parent = await api.get(`/repos/${api.repo}/git/commits/${ref.object.sha}`);
+    const tree = await api.post(`/repos/${api.repo}/git/trees`, {
+      base_tree: parent.tree.sha,
+      tree: Object.entries(files).map(([path, content]) => ({ path, mode: '100644', type: 'blob', content })),
+    });
+    const commit = await api.post(`/repos/${api.repo}/git/commits`, { message, tree: tree.sha, parents: [ref.object.sha] });
+    await api.patch(`/repos/${api.repo}/git/refs/heads/${target}`, { sha: commit.sha });
+    return commit.sha as string;
+  },
   /** Commit a set of files on a new branch and open a pull request (git data API, one commit). */
   async openPR(i: Integration & { token?: string }, files: Record<string, string>, opts: { branch: string; title: string; body: string }) {
     const api = gh(i);
@@ -120,6 +168,19 @@ export const github = {
     return pr ? { url: pr.html_url, number: pr.number } : { url: `${repoInfo.html_url}/tree/${opts.branch}`, number: null };
   },
 };
+
+/** PRs and issues: one row per project, source and number; the work item it belongs to can change. */
+export async function upsertLink(projectId: string, workItemId: string | null, kind: string, r: Remote, sourceId: string | null = null) {
+  const [l] = await sql`
+    insert into external_links (project_id, work_item_id, kind, external_id, url, title, state, meta, source_id)
+    values (${projectId}, ${workItemId}, ${kind}, ${r.external_id}, ${r.url}, ${r.title}, ${r.state}, ${sql.json((r.meta ?? {}) as never)}, ${sourceId})
+    on conflict (project_id, coalesce(source_id, ${'00000000-0000-0000-0000-000000000000'}::uuid), kind, external_id) where kind in ('github_pr', 'github_issue', 'bitbucket_pr', 'bitbucket_issue')
+    do update set work_item_id = coalesce(excluded.work_item_id, external_links.work_item_id),
+      url = excluded.url, title = excluded.title, state = excluded.state, meta = external_links.meta || excluded.meta, updated_at = now()
+    returning *`;
+  publish({ projectId, type: 'work_item.updated', id: l.work_item_id ?? undefined });
+  return l;
+}
 
 export function verifyGithubSignature(secret: string, raw: string, signature: string | undefined) {
   if (!signature) return false;

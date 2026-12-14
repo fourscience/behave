@@ -9,6 +9,7 @@ import { queryClient } from '../lib/query.ts';
 import { useProject, useProjectKey } from '../lib/hooks.ts';
 import { Empty, ErrorText, PageHeader } from '../components/ui.tsx';
 import { CopyBlock } from './Profile.tsx';
+import { RepoSetup } from '../components/RepoSetup.tsx';
 
 const FIELDS: Record<SourceKind, { label: string; fields: [string, string][]; secret: string; help: string; purposes: Purpose[] }> = {
   github: {
@@ -54,6 +55,8 @@ export function IntegrationsPage() {
   return (
     <div className="mx-auto max-w-5xl space-y-6 p-6">
       <PageHeader title="Sources" subtitle="Every repository, Jira project and Confluence space this project works with. Connect as many as you have (backend, frontend, mobile, specs…). Agents read the context sources; work happens in the work sources." />
+
+      {isAdmin && <RepoSetup />}
 
       <section>
         <div className="mb-2 flex items-center justify-between">

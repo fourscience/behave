@@ -253,5 +253,5 @@ export function docRoutes(app: FastifyInstance) {
 }
 
 export function serverUrl(req: FastifyRequest) {
-  return process.env.PUBLIC_API_URL ?? `${req.protocol}://${req.headers['x-forwarded-host'] ?? req.headers.host}`;
+  return process.env.PUBLIC_API_URL || `${req.protocol}://${req.headers['x-forwarded-host'] ?? req.headers.host}`;
 }

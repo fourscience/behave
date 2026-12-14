@@ -12,6 +12,7 @@ import { docRoutes } from './routes/docs.ts';
 import { integrationRoutes } from './routes/integrations.ts';
 import { realtime } from './realtime.ts';
 import { mcpRoutes } from './mcp.ts';
+import { runnerRoutes } from './routes/runners.ts';
 
 export async function buildApp(opts: { logger?: boolean } = {}) {
   const app = Fastify({ logger: opts.logger ?? false, bodyLimit: 10 * 1024 * 1024 });
@@ -46,6 +47,7 @@ export async function buildApp(opts: { logger?: boolean } = {}) {
   docRoutes(app);
   integrationRoutes(app);
   mcpRoutes(app);
+  runnerRoutes(app);
   realtime(app);
 
   if (fs.existsSync(config.publicDir)) {

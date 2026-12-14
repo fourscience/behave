@@ -5,7 +5,7 @@ import { httpError, projectIdFromKey, requireProject } from '../auth.ts';
 import { encrypt } from '../crypto.ts';
 import { logActivity } from '../activity.ts';
 import { publish } from '../hub.ts';
-import { bitbucket, describeSource, fetchReference, getIntegration, getSource, github, jiraApi, searchSource, testSource, verifyGithubSignature, type Kind, type Remote, type Source } from '../integrations/index.ts';
+import { upsertLink, bitbucket, describeSource, fetchReference, getIntegration, getSource, github, jiraApi, searchSource, testSource, verifyGithubSignature, type Kind, type Remote, type Source } from '../integrations/index.ts';
 import { getOrCreateArtifact, slugify, writeVersion } from '../artifacts.ts';
 import { loadItem } from './work.ts';
 import { exportFiles } from '../export.ts';
@@ -18,19 +18,6 @@ const PURPOSES = z.array(z.enum(['context', 'work', 'tracker'])).min(1);
 const WORK_KINDS = ['github_pr', 'github_issue', 'bitbucket_pr', 'bitbucket_issue'];
 const MAX_REF = 200_000;
 const ZERO = '00000000-0000-0000-0000-000000000000';
-
-/** PRs and issues: one row per project, source and number; the work item it belongs to can change. */
-async function upsertLink(projectId: string, workItemId: string | null, kind: string, r: Remote, sourceId: string | null = null) {
-  const [l] = await sql`
-    insert into external_links (project_id, work_item_id, kind, external_id, url, title, state, meta, source_id)
-    values (${projectId}, ${workItemId}, ${kind}, ${r.external_id}, ${r.url}, ${r.title}, ${r.state}, ${sql.json((r.meta ?? {}) as never)}, ${sourceId})
-    on conflict (project_id, coalesce(source_id, ${ZERO}::uuid), kind, external_id) where kind in ('github_pr', 'github_issue', 'bitbucket_pr', 'bitbucket_issue')
-    do update set work_item_id = coalesce(excluded.work_item_id, external_links.work_item_id),
-      url = excluded.url, title = excluded.title, state = excluded.state, meta = excluded.meta, updated_at = now()
-    returning *`;
-  publish({ projectId, type: 'work_item.updated', id: l.work_item_id ?? undefined });
-  return l;
-}
 
 /** References (pages, files, issues, URLs): attached per item (or to the project), with a content snapshot. */
 async function upsertRef(projectId: string, workItemId: string | null, kind: string, r: Remote, sourceId: string | null, inContext: boolean) {

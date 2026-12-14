@@ -172,6 +172,49 @@ and harnesses are told to change code or tickets only there.
 - **Confluence (Cloud, or Data Center with a personal access token)**: search pages, attach them as
   references, import them as markdown (code blocks, tables, task lists and panels are converted).
 
+## Agents that write code: harnesses and runners
+
+The builder can do the build step itself ([ADR 0002](docs/adr/0002-harnesses-and-runners.md)). On a build step,
+**Run the builder in a harness** picks two independent things:
+
+| Harness: what writes the code | Needs, on the runner |
+|---|---|
+| Claude Code | the `claude` CLI, signed in: `CLAUDE_CODE_OAUTH_TOKEN` from `claude setup-token` (uses your subscription) or `ANTHROPIC_API_KEY` |
+| Codex | the `codex` CLI: `codex login` (ChatGPT plan) or `OPENAI_API_KEY` |
+| GitHub Copilot CLI | the `copilot` CLI and a Copilot-enabled `COPILOT_GITHUB_TOKEN` |
+| Helion builtin | nothing installed: a small tool loop (list, read, write, run) on any project AI provider. Use OpenRouter (`https://openrouter.ai/api/v1`, OpenAI-compatible) for any model. With the offline mock it makes a placeholder change, so the loop works with no keys at all |
+| Custom command | `HELION_HARNESS_CMD`, e.g. `aider --yes --message-file {task_file}` |
+
+| Runner: where it runs | How |
+|---|---|
+| This server | `LOCAL_RUNNER=true` (on in `docker-compose.yml` and `.env.example`, off otherwise). It finds the CLIs on its `PATH`. For demos and one trusted team: every project on the server can use it, and a harness can run any command as the server's user (Helion's own secrets are hidden from it, the harness logins are not). |
+| Self-hosted | **Settings → Runners → Add runner** gives a token and one command: `curl …/runner.mjs -o helion-runner.mjs && node helion-runner.mjs --url … --token hlr_…`. Any machine with Node 20+ and git that can reach Helion: your laptop (with your subscriptions), a VM, a cloud box. |
+| GitHub Actions | Helion dispatches `.github/workflows/helion.yml` per job (repositories Helion creates already have it). Add `HELION_URL`, `HELION_RUNNER_TOKEN` and your harness logins as repository secrets. Needs a public Helion URL. |
+| Webhook | Helion POSTs `{job_id, helion_url}` to your managed runner service, which runs the same `helion-runner.mjs --job <id>`. |
+
+Every runner runs the same file (`apps/server/runner/helion-runner.mjs`, no dependencies). It claims the job,
+clones the repository, checks out `helion/<key>-<n>-<title>` (the same branch on every iteration), lets the harness
+work from `.helion-task.md` (the builder's prompt: ticket, parent spec, examples, iterations; nothing else), commits,
+pushes and streams its log into the run card. Helion then:
+1. opens the pull request (or reuses it on the next iteration) and links it to the item,
+2. appends the iteration to `build.md` and completes the build step,
+3. posts the goldfish's verify report on the pull request,
+4. merges the pull request when **G3 is approved**, only at the commit that was built and reviewed (GitHub refuses if the branch moved since), and only pull requests Helion opened; PRs linked by hand are never commented on or merged (**Settings → When G3 is approved** turns this off). A G3 rejection sends it back to build; the next build pushes to the same PR.
+
+**Repositories created by Helion.** Under **Sources**, connect a GitHub account (a token with repo and workflow scope; it also becomes each new repository's push token, so runners see it: for anything beyond a demo, edit the source afterwards to a fine-grained token for that one repository),
+**Propose repositories** (the elephant reads the project description; the mock proposes one), edit the list and
+**Create**. Each one is created on GitHub, connected as a work source, and gets the way of working
+(AGENTS.md, CLAUDE.md, skills, agents, the builder workflow) in its first commit.
+
+### Demo: from an empty project to a merged pull request
+1. `docker compose up --build` (add `HARNESSES="@anthropic-ai/claude-code"` and `CLAUDE_CODE_OAUTH_TOKEN` to build with Claude Code), or `pnpm dev` with `claude` on your PATH and `LOCAL_RUNNER=true` in `.env`.
+2. Sign up, **New project** with a one-line description.
+3. **Sources → Repositories created by Helion**: connect GitHub, Propose, Create.
+4. **Settings → AI providers**: add OpenRouter or Anthropic for real drafts and reviews (a different model for the goldfish). Optional: **Runners → Default harness** Claude Code.
+5. New **day** (lite flow): run the elephant on the ticket, edit, **Mark done**.
+6. **Build**: watch the log, then open the pull request on GitHub.
+7. **Goldfish verify**: its report appears in Helion and on the PR. Reject G3 with a reason to see a second iteration on the same PR; approve it to merge.
+
 ## Customizing
 Under **Library** you can edit any skill, agent, flow (JSON with a visual preview), role card or house
 rule for a project. Saving creates a project version on top of the built-in; **Reset** goes back to
@@ -181,7 +224,8 @@ when the server starts.
 
 ## Layout
 ```
-apps/server   Fastify API, WebSocket realtime, Yjs rooms, agent runner, MCP, integrations, migrations
+apps/server   Fastify API, WebSocket realtime, Yjs rooms, agent runner, job queue, MCP, integrations, migrations
+apps/server/runner/helion-runner.mjs   The runner every location uses (local, self-hosted, GitHub Actions, webhook)
 apps/web      React 19 + Vite + Tailwind SPA (board, docs, item lifecycle, reviews, library, settings)
 toolkit/      Source of built-in skills, agents, flows and roles
 docs/adr/     Decisions (start with 0001-stack.md)
@@ -200,6 +244,10 @@ pnpm build       # builds the SPA into apps/server/public; `pnpm start` serves b
 - References are snapshots: refresh or re-import them when the page changes (no Confluence webhooks yet).
 - Email/password auth only: no SSO, and no email delivery (invites are links you copy).
 - The web bundle is a single 1.3 MB chunk (HEL-2).
+- Runners work in a temporary checkout, not a container: a harness can run any command the runner's user can. Use a dedicated machine or user for self-hosted runners, and `LOCAL_RUNNER=false` where the server must stay clean.
+- Builds go to GitHub repositories only; Bitbucket sources can still be read and reviewed, not built in.
+- A runner runs one job at a time; start more runners for parallel slices. Jobs nobody picks up in 30 minutes, or that run over 2 hours, are marked failed.
+- A self-hosted, Actions or webhook runner receives the repository's push token and, for the builtin harness, the provider key. Treat it like a CI machine.
 
 ## Continuing this project in Helion
 Run `pnpm seed:demo`, sign in as `po@helion.local`, and pick up the work items in the **Helion**

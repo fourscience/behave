@@ -14,7 +14,10 @@ services:
       retries: 30
 
   app:
-    build: .
+    build:
+      context: .
+      args:
+        HARNESSES: ${HARNESSES:-}
     depends_on:
       db: { condition: service_healthy }
     environment:
@@ -24,6 +27,10 @@ services:
       OPEN_SIGNUP: ${OPEN_SIGNUP:-true}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      # The server's own runner runs builder harnesses in this container (demo; set false on shared installs). Their logins:
+      LOCAL_RUNNER: ${LOCAL_RUNNER:-true}
+      CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN:-}
+      COPILOT_GITHUB_TOKEN: ${COPILOT_GITHUB_TOKEN:-}
     ports: ["8787:8787"]
 
 volumes:
