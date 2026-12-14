@@ -17,4 +17,7 @@ export const config = {
   // Optional default provider keys; a project can add its own in Settings.
   anthropicApiKey: process.env.ANTHROPIC_API_KEY,
   openaiApiKey: process.env.OPENAI_API_KEY,
+  // The server's own runner (ADR 0002): runs builder harnesses on this machine. For demos and small installs.
+  localRunner: process.env.LOCAL_RUNNER !== 'false',
+  runnerScript: path.resolve(here, '../runner/helion-runner.mjs'),
 };

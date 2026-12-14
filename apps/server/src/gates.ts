@@ -4,6 +4,7 @@
 // - "no artifact passes a human gate without a goldfish review",
 // - G4-style gates need a peer: not the author of the plan.
 // Each rule can be overridden only with a written reason, which is logged.
+import { mergeOnApproval } from './runners/jobs.ts';
 import { getFlow } from './library.ts';
 import { sql } from './db.ts';
 import type { FlowStep, Role } from './domain.ts';
@@ -98,6 +99,8 @@ export async function signGate(input: {
     await iterate(w, await getFlow(w.project_id, w.flow_key), reason, input.userId, `${input.userName} (${input.role.toUpperCase()}) at ${step.title}`);
     return { status: 'iterated' as const, checks };
   }
+  // The human gate is the only way code reaches main: G3 approved merges the linked pull request.
+  if (status === 'approved' && g.key === 'G3') return { status, checks, merge: await mergeOnApproval(w, input.userName) };
   return { status, checks };
 }
 

@@ -15,6 +15,7 @@ import { ancestors, getWorkItem, type WorkItem } from '../workitems.ts';
 import { prDiffForWorkItem } from '../integrations/index.ts';
 import { referencesFor, sourcesBrief } from '../sources.ts';
 import { slugify } from '../artifacts.ts';
+import { enqueueJob, postReviewOnPR } from '../runners/jobs.ts';
 
 const MAX_REFS = 300_000;
 
@@ -124,6 +125,10 @@ export type StartRun = {
   target?: string;
   chat?: boolean;
   userId: string;
+  /** Run the builder in a coding harness on a runner instead of writing a document (ADR 0002). */
+  harness?: string;
+  runnerId?: string;
+  source?: string;
 };
 
 export async function startRun(input: StartRun) {
@@ -206,6 +211,20 @@ export async function startRun(input: StartRun) {
     warnings: ctx.warnings,
     policy: CONTEXT_POLICY[agent],
   };
+  if (input.harness) {
+    if (agent !== 'builder' || !w) throw httpError(400, 'Only the builder runs in a harness, on a work item');
+    const prompt = [
+      `# ${w.title}`,
+      system,
+      ask,
+      '\n# How this run works\nYou are in a fresh checkout of the repository on a branch made for this work item. Change the code, add or update tests and run them.',
+      'Do not commit, push or open a pull request: Helion does that and the goldfish reviews the diff. End with a short report: what changed, which examples are covered, what you skipped, open risks.',
+    ].join('\n\n').replace(/\n# Output\nReturn ONLY the complete markdown[^\n]*\n?/, '\n');
+    return enqueueJob({
+      projectId: input.projectId, w, userId: input.userId, harness: input.harness, runnerId: input.runnerId, source: input.source,
+      provider, tier, prompt, target: resolved?.path ?? 'build.md', manifest, stepId: step?.id, skill, instructions: input.instructions,
+    });
+  }
   const [run] = await sql`
     insert into agent_runs (project_id, work_item_id, step_id, agent, skill, mode, provider_id, provider_label, model, status, context, instructions, created_by)
     values (${input.projectId}, ${w?.id ?? null}, ${step?.id ?? null}, ${agent}, ${skill ?? null}, ${modes.join(',') || null}, ${provider.id},
@@ -263,6 +282,7 @@ async function execute(
       update agent_runs set status = 'succeeded', output = ${text}, verdict = ${verdict}, artifact_id = ${artifactId}, model = ${result.model},
         tokens_in = ${result.tokensIn ?? null}, tokens_out = ${result.tokensOut ?? null}, finished_at = now()
       where id = ${runId}`;
+    if (o.agent === 'goldfish' && o.w && o.modes.includes('verify')) await postReviewOnPR(o.w, text, verdict).catch(() => undefined);
     await logActivity({
       projectId: o.projectId, workItemId: o.w?.id, agent: o.agent, action: 'run.succeeded',
       summary: `${o.agent} finished${o.resolved ? ' → ' + o.resolved.path : ''}${verdict ? ' · verdict ' + verdict : ''}`,
