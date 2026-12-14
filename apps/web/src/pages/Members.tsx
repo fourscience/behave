@@ -181,7 +181,7 @@ function ColorPick({ value, onChange }: { value: RoleColor; onChange: (c: RoleCo
     <div className="flex items-center gap-1" role="radiogroup" aria-label="Color">
       {COLORS.map((c) => (
         <button type="button" key={c} role="radio" aria-checked={value === c} aria-label={c} onClick={() => onChange(c)}
-          className={`h-5 w-5 rounded-full ${ROLE_COLOR[c].split(' ')[0]} ${value === c ? 'ring-2 ring-stone-900 ring-offset-1' : ''}`} />
+          className={`h-5 w-5 rounded-full ${ROLE_COLOR[c].split(' ')[0]} ${value === c ? 'ring-2 ring-stone-900 ring-offset-1 ring-offset-white' : ''}`} />
       ))}
     </div>
   );

@@ -56,7 +56,7 @@ export function CopyBlock({ text }: { text: string }) {
   const [done, setDone] = useState(false);
   return (
     <div className="relative">
-      <pre className="overflow-x-auto whitespace-pre-wrap break-all rounded bg-stone-900 p-2 pr-9 text-xs text-stone-100">{text}</pre>
+      <pre className="overflow-x-auto whitespace-pre-wrap code-block break-all rounded bg-stone-900 p-2 pr-9 text-xs text-stone-100">{text}</pre>
       <button className="absolute right-1 top-1 rounded p-1 text-stone-300 hover:bg-stone-700" onClick={() => { navigator.clipboard?.writeText(text); setDone(true); setTimeout(() => setDone(false), 1200); }} aria-label="Copy">
         {done ? '✓' : <Copy size={13} />}
       </button>

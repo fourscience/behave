@@ -65,7 +65,7 @@ export function Modal({ title, onClose, children, wide }: { title: string; onClo
     return () => window.removeEventListener('keydown', k);
   }, [onClose]);
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/50 p-2 pt-4 sm:p-4 sm:pt-[8vh]" onMouseDown={onClose}>
+    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/40 p-2 pt-4 sm:p-4 sm:pt-[8vh]" onMouseDown={onClose}>
       <div className={`card w-full ${wide ? 'max-w-3xl' : 'max-w-lg'} shadow-xl`} onMouseDown={(e) => e.stopPropagation()} role="dialog" aria-label={title}>
         <div className="flex items-center justify-between border-b border-stone-200 px-4 py-3">
           <h2 className="font-semibold">{title}</h2>
@@ -87,7 +87,7 @@ export function Drawer({ open, onClose, side = 'left', title, children }: { open
   }, [open, onClose]);
   if (!open) return null;
   return (
-    <div className="fixed inset-0 z-40 flex bg-black/50" onMouseDown={onClose}>
+    <div className="fixed inset-0 z-40 flex bg-black/40" onMouseDown={onClose}>
       <div role="dialog" aria-label={title} onMouseDown={(e) => e.stopPropagation()}
         className={`flex h-full w-[85vw] max-w-sm flex-col bg-white shadow-xl ${side === 'right' ? 'ml-auto' : ''}`}>
         <div className="flex items-center justify-between border-b border-stone-200 px-3 py-2">
