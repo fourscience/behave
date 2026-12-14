@@ -183,9 +183,11 @@ body { @apply bg-stone-50 text-stone-900 antialiased; }
 /* CodeMirror's default theme is light-only. */
 .dark .cm-editor { color: var(--color-stone-900); }
 .dark .cm-cursor { border-left-color: var(--color-stone-900); }
-.dark .cm-selectionBackground, .dark .cm-editor.cm-focused .cm-selectionBackground, .dark .cm-content ::selection { background: oklch(40% 0.06 250) !important; }
+.dark .cm-selectionBackground, .dark .cm-editor.cm-focused .cm-selectionBackground { background: oklch(40% 0.06 250) !important; }
 .dark .cm-activeLine, .dark .cm-activeLineGutter { background: transparent; }
 .dark .cm-gutters { background: var(--color-stone-50); color: var(--color-stone-500); border-color: var(--color-stone-200); }
-/* Code blocks stay dark in both themes. */
-.dark .prose-doc pre { background: oklch(13% 0.004 49); color: oklch(92% 0.003 49); }
+/* Code blocks and terminal output stay dark in both themes. */
+.dark .prose-doc pre, .dark .code-block { background: oklch(13% 0.004 49); color: oklch(92% 0.003 49); }
+.dark .code-block ~ button { color: oklch(80% 0.004 49); }
+.dark .code-block ~ button:hover { background: oklch(30% 0.006 56); }
 .cm-ySelectionInfo { font-size: 10px; padding: 1px 4px; border-radius: 3px; opacity: 1 !important; font-family: var(--font-sans); }

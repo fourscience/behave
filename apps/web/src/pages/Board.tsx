@@ -90,7 +90,7 @@ export function BoardPage() {
                         if (stage === 'build' && ['verify', 'release', 'learn'].includes(item.stage)) setIterating(item);
                         else move.mutate({ id, stage });
                       }}
-                      className={`flex w-64 flex-col rounded-lg border-t-4 ${st.border} ${over === stage ? 'bg-stone-200/70' : 'bg-stone-100/70'} p-2`}>
+                      className={`flex w-64 flex-col rounded-lg border-t-4 ${st.border} ${over === stage ? 'bg-stone-300/70' : 'bg-stone-100/70'} p-2`}>
                       <div className="mb-2 flex items-center justify-between px-1 text-xs font-semibold capitalize text-stone-600">{stage}<span className="text-stone-400">{col.length}</span></div>
                       <div className="flex min-h-12 flex-col gap-2 overflow-y-auto">
                         {col.map((w) => <Card key={w.id} w={w} projectKey={key} flowName={byKey[w.flow_key]?.name ?? ''} draggable={canEdit && w.flow_key !== 'none'} why={chain(w, tree.byId).filter((a) => a.level === 'horizon' || a.level === 'arc').at(-1)} />)}

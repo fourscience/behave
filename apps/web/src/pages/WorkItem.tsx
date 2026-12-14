@@ -120,7 +120,7 @@ function WorkItemView({ id }: { id: string }) {
                     return (
                       <li key={s.id}>
                         <button onClick={() => setParams((p) => { p.set('step', s.id); p.set('tab', 'step'); return p; })}
-                          className={`flex w-full items-start gap-1.5 rounded-md px-1.5 py-1 text-left text-[13px] ${s.id === stepId && tab === 'step' ? 'bg-stone-900 text-white' : 'hover:bg-stone-100'}`}>
+                          className={`flex w-full items-start gap-1.5 rounded-md px-1.5 py-1 text-left text-[13px] ${s.id === stepId && tab === 'step' ? 'bg-stone-900 text-white [&_svg]:!text-current' : 'hover:bg-stone-100'}`}>
                           <StepStatusIcon status={ss} gate={gate} />
                           <span className="min-w-0 flex-1">
                             <span className={ss === 'skipped' ? 'line-through opacity-60' : ''}>{s.title}</span>

@@ -30,15 +30,29 @@ export function useArtifact(id?: string) {
 
 // Markdown highlighting in palette colors, so it follows light and dark mode (index.css swaps the palette).
 const docHighlight = syntaxHighlighting(HighlightStyle.define([
-  { tag: tags.heading, fontWeight: '600', color: 'var(--color-stone-900)' },
-  { tag: tags.strong, fontWeight: '600' },
+  { tag: tags.heading, fontWeight: 'bold', textDecoration: 'underline' },
+  { tag: tags.strong, fontWeight: 'bold' },
   { tag: tags.emphasis, fontStyle: 'italic' },
   { tag: tags.strikethrough, textDecoration: 'line-through' },
-  { tag: [tags.link, tags.url], color: 'var(--color-sky-700)' },
+  { tag: tags.link, textDecoration: 'underline' },
+  { tag: tags.url, color: 'var(--color-sky-800)' },
   { tag: tags.monospace, color: 'var(--color-rose-700)' },
   { tag: tags.quote, color: 'var(--color-stone-500)' },
-  { tag: [tags.processingInstruction, tags.meta, tags.contentSeparator], color: 'var(--color-stone-400)' },
+  { tag: [tags.processingInstruction, tags.meta, tags.contentSeparator], color: 'var(--color-stone-600)' },
 ]));
+
+// Tooltips (HTML tag completion), the search panel and fold markers in palette colors too:
+// CodeMirror's own are light-only.
+const docChrome = EditorView.theme({
+  '.cm-tooltip': { backgroundColor: 'var(--color-white)', color: 'var(--color-stone-900)', border: '1px solid var(--color-stone-200)' },
+  '.cm-tooltip-autocomplete ul li[aria-selected]': { backgroundColor: 'var(--color-stone-900)', color: 'var(--color-white)' },
+  '.cm-panels': { backgroundColor: 'var(--color-stone-50)', color: 'var(--color-stone-900)' },
+  '.cm-panels.cm-panels-top': { borderBottom: '1px solid var(--color-stone-200)' },
+  '.cm-panels.cm-panels-bottom': { borderTop: '1px solid var(--color-stone-200)' },
+  '.cm-textfield': { backgroundColor: 'var(--color-white)', color: 'inherit', border: '1px solid var(--color-stone-300)' },
+  '.cm-button': { backgroundImage: 'none', backgroundColor: 'var(--color-stone-100)', color: 'inherit', border: '1px solid var(--color-stone-300)' },
+  '.cm-foldPlaceholder': { backgroundColor: 'var(--color-stone-100)', color: 'var(--color-stone-500)', border: '1px solid var(--color-stone-300)' },
+});
 
 export function DocEditor({ artifactId, canEdit, projectId, workItemId, onDeleted }: { artifactId: string; canEdit: boolean; projectId: string; workItemId?: string; onDeleted?: () => void }) {
   const me = useMe();
@@ -82,7 +96,7 @@ export function DocEditor({ artifactId, canEdit, projectId, workItemId, onDelete
         parent: host.current!,
         state: EditorState.create({
           doc: ytext.toString(),
-          extensions: [basicSetup, markdown(), docHighlight, EditorView.lineWrapping, yCollab(ytext, awareness), EditorState.readOnly.of(!(editable && canEdit)), EditorView.editable.of(editable && canEdit)],
+          extensions: [basicSetup, markdown(), docHighlight, docChrome, EditorView.lineWrapping, yCollab(ytext, awareness), EditorState.readOnly.of(!(editable && canEdit)), EditorView.editable.of(editable && canEdit)],
         }),
       });
     });

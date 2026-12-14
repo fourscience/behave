@@ -102,7 +102,7 @@ export function HarnessRunBody({ run }: { run: Run }) {
       {r.error && <ErrorText error={new Error(r.error)} />}
       {r.result?.pr && <a className="btn" href={r.result.pr.url} target="_blank" rel="noreferrer"><GitPullRequest size={14} />Pull request #{r.result.pr.number}</a>}
       {r.result?.branch && <p className="text-xs text-stone-500">Branch <span className="font-mono">{r.result.branch}</span> · {r.result.files?.length ?? 0} file(s): <span className="font-mono">{r.result.files?.slice(0, 8).join(', ')}</span></p>}
-      {r.output && <pre className="max-h-[420px] overflow-auto whitespace-pre-wrap rounded bg-stone-900 p-2 text-xs text-stone-100">{r.output}</pre>}
+      {r.output && <pre className="max-h-[420px] overflow-auto whitespace-pre-wrap code-block rounded bg-stone-900 p-2 text-xs text-stone-100">{r.output}</pre>}
       {live && <button className="btn" onClick={() => cancel.mutate()}><Square size={12} />Cancel</button>}
     </div>
   );
