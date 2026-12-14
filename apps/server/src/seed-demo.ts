@@ -121,14 +121,15 @@ The run box resumes streaming.
 It stays empty until the run finishes, then shows the full output.
 `, 'qa');
 
-    // Hierarchy: one horizon, three arcs, the days above under them, and a few sparks.
+    // Hierarchy: one horizon running its own flow, three arcs that roll up the days above
+    // (they were grouped after the work started), and a few sparks.
     const make = (body: object) => call('po', 'POST', '/api/projects/BEH/work-items', body);
-    const horizon = await make({ level: 'horizon', title: 'Teams run their whole delivery in Behave',
+    const horizon = await make({ level: 'horizon', flow_key: 'flow-horizon', title: 'Teams run their whole delivery in Behave',
       summary: 'From idea to measured outcome without leaving the workspace: humans orchestrate, agents work, humans review.' });
     const arcs = {
-      scale: await make({ level: 'arc', parent_id: horizon.id, title: 'Reliable at team scale', summary: 'Several instances, flaky networks, many editors.' }),
-      tools: await make({ level: 'arc', parent_id: horizon.id, title: 'Plugs into the tools teams already use', summary: 'Jira, Bitbucket, GitHub and coding agents.' }),
-      fast: await make({ level: 'arc', parent_id: horizon.id, title: 'Fast and light to open', summary: 'First load and navigation feel instant.' }),
+      scale: await make({ level: 'arc', flow_key: 'none', parent_id: horizon.id, title: 'Reliable at team scale', summary: 'Several instances, flaky networks, many editors.' }),
+      tools: await make({ level: 'arc', flow_key: 'none', parent_id: horizon.id, title: 'Plugs into the tools teams already use', summary: 'Jira, Bitbucket, GitHub and coding agents.' }),
+      fast: await make({ level: 'arc', flow_key: 'none', parent_id: horizon.id, title: 'Fast and light to open', summary: 'First load and navigation feel instant.' }),
     };
     const under = (id: string, parent_id: string) => call('po', 'PATCH', `/api/work-items/${id}`, { parent_id });
     await under(scale.id, arcs.scale.id);
@@ -138,6 +139,9 @@ It stays empty until the run finishes, then shows the full output.
     await under(split.id, arcs.fast.id);
     for (const title of ['Measure the current chunk sizes', 'Lazy-load the doc editor', 'Add a bundle-size check to CI'])
       await call('dev', 'POST', '/api/projects/BEH/work-items', { level: 'spark', parent_id: split.id, title });
+
+    // This repository is the project's work source. Add a token under Sources to let agents read it.
+    await call('po', 'POST', '/api/projects/BEH/sources', { kind: 'github', name: 'behave', purposes: ['context', 'work'], notes: 'The Behave monorepo: apps/server (Fastify, Postgres) and apps/web (React).', config: { owner: 'fourscience', repo: 'behave' } });
 
     console.log('Seeded project BEH with', people.length, 'people. Sign in with any of:');
     for (const p of people) console.log(`  ${p.email} / ${password}  (${p.roles.join(', ')})`);

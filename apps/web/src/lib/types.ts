@@ -13,6 +13,10 @@ export type FlowStep = {
 };
 export type Flow = { key: string; name: string; tier: string; when: string; steps: FlowStep[] };
 export type LevelKey = 'horizon' | 'arc' | 'day' | 'slice' | 'spark';
+export type SourceKind = 'github' | 'jira' | 'bitbucket' | 'confluence';
+export type Purpose = 'context' | 'work' | 'tracker';
+export type Source = { id: string; kind: SourceKind; name: string; purposes: Purpose[]; notes: string; config: Record<string, string>; has_secret: boolean };
+export type ItemLink = { id: string; kind: string; external_id: string; url: string; title: string; state: string; in_context: boolean; fetched_at: string | null; artifact_path: string | null; chars: number | null; source: string | null };
 export type WorkItemRow = {
   level: LevelKey;
   id: string; number: number; slug: string; title: string; summary: string; flow_key: string; tier: string; stage: string; status: string;
@@ -33,7 +37,11 @@ export type WorkItem = Omit<WorkItemRow, 'gates' | 'links' | 'children'> & {
   children: { id: string; number: number; title: string; stage: string; status: string; flow_key: string; level: LevelKey; assignee_name: string | null; children: number; children_done: number }[];
   parent: { id: string; number: number; title: string } | null;
   ancestors: { id: string; number: number; title: string; summary: string; level: LevelKey; stage: string; status: string }[];
-  links: { id: string; kind: string; external_id: string; url: string; title: string; state: string }[];
+  links: ItemLink[];
+  inherited_refs: { id: string; kind: string; title: string; url: string; state: string; source: string | null; origin: string; in_context: boolean; artifact_path: string | null }[];
+  sources: { id: string; kind: SourceKind; name: string; purposes: Purpose[] }[];
+  effective_areas: { areas: string[]; from: string };
+  areas: string[];
   me: { access: Access; roles: Role[] };
 };
 export type Run = {
@@ -44,7 +52,7 @@ export type Run = {
   context: { documents: { path: string; version: number | null; chars: number }[]; excluded: string[]; thread: number; feedback?: { id: string; path: string; author: string }[]; warnings: string[]; target?: string; policy: { sees: string; never: string } };
 };
 export type Meta = {
-  levels: { key: LevelKey; label: string; blurb: string; flow: boolean }[];
+  levels: { key: LevelKey; label: string; blurb: string; flow: boolean; defaultFlow: string; plan: string }[];
   rolePreset: RoleDef[]; agents: string[]; stages: string[];
   phases: { key: string; label: string; blurb: string; stages: string[] }[];
   gates: Record<string, { label: string; question: string }>;

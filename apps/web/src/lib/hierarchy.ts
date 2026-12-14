@@ -11,7 +11,12 @@ export const LEVEL_STYLE: Record<LevelKey, { icon: typeof Telescope; label: stri
   slice: { icon: Slice, label: 'Slice', chip: 'bg-sky-100 text-sky-800' },
   spark: { icon: Sparkle, label: 'Spark', chip: 'bg-stone-100 text-stone-700' },
 };
+/** Days and slices are the units of delivery that roll-up progress counts. */
 export const hasFlow = (l: LevelKey) => l === 'day' || l === 'slice';
+/** Every level but a spark can run its own sunrise-to-midnight flow. */
+export const canFlow = (l: LevelKey) => l !== 'spark';
+export const DEFAULT_FLOW: Record<LevelKey, string> = { horizon: 'flow-horizon', arc: 'flow-arc', day: 'flow-feature', slice: 'flow-lite', spark: 'none' };
+export const PLAN_DOC: Partial<Record<LevelKey, string>> = { horizon: 'arcs.md', arc: 'days.md', day: 'slices.md' };
 export const childLevel = (l: LevelKey): LevelKey => LEVEL_ORDER[Math.min(LEVEL_ORDER.indexOf(l) + 1, 4)];
 
 export type Node = WorkItemRow & { kids: Node[] };

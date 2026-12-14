@@ -26,7 +26,7 @@ const NAV = [
   { to: 'reviews', label: 'Reviews & gates', icon: ShieldCheck },
   { to: 'agents', label: 'Agents', icon: Bot },
   { to: 'library', label: 'Library', icon: Library },
-  { to: 'integrations', label: 'Integrations', icon: Plug },
+  { to: 'sources', label: 'Sources', icon: Plug },
   { to: 'members', label: 'People & roles', icon: Users },
   { to: 'activity', label: 'Activity log', icon: Activity },
   { to: 'settings', label: 'Settings', icon: Settings },
@@ -83,6 +83,7 @@ export function ProjectLayout() {
             <Route path="reviews" element={<ReviewsPage />} />
             <Route path="agents" element={<AgentsPage />} />
             <Route path="library" element={<LibraryPage />} />
+            <Route path="sources" element={<IntegrationsPage />} />
             <Route path="integrations" element={<IntegrationsPage />} />
             <Route path="members" element={<MembersPage />} />
             <Route path="activity" element={<ActivityPage />} />
