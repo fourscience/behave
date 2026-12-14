@@ -60,14 +60,19 @@ to coding tools. For a feature that was split into slices, the finished slices s
 ### Hierarchy: horizon › arc › day › slice › spark
 | Level | What it is | Moves by |
 |---|---|---|
-| Horizon | Why: a demand or outcome worth pursuing | rolling up its children |
-| Arc | A body of work toward a horizon | rolling up its children |
+| Horizon | Why: a demand or outcome worth pursuing | its own flow (`flow-horizon`), or rolling up its children |
+| Arc | A body of work toward a horizon | its own flow (`flow-arc`), or rolling up its children |
 | Day | One shippable change that lives a full day, sunrise to midnight | its flow (feature, bug, …) |
 | Slice | A thin end-to-end piece of a day, one fresh builder session | its flow (usually lite) |
 | Spark | A small to-do inside a slice or day | a checkbox |
 
 Levels only go down, and any level can be skipped: a day can sit directly under a horizon.
-A horizon or arc is as far along as its least advanced open child, and it's done when all of them are.
+Every level but a spark lives the same sunrise-to-midnight; only the scope and grain change. A horizon
+bets on a demand (G1), maps it and splits it into arcs (`arcs.md`, G2), delivers the arcs (noon: done when
+they all are, then a goldfish verify and an "Accepted" gate), and measures the outcome (G5). An arc does the
+same with days (`days.md`), a day with slices (`slices.md`): "Create arcs/days/slices" turns the plan doc
+into child items one level down. A horizon or arc created with "No flow" just rolls up instead: as far along
+as its least advanced open child, and done when all of them are.
 Sparks are a checklist inside their day or slice: they don't hold the day back, because the day's flow decides when it's done.
 - **Map** shows the project top-down (the tree, with progress per phase) or bottom-up (each open day or slice with its chain of reasons).
   Work that no horizon explains is flagged.
@@ -82,7 +87,16 @@ a review, or a gate. New work picks its flow from a few risk questions, so proce
 A feature can be split into **slices**, and each slice becomes its own `flow-lite` child item.
 
 ### Roles and gates
-Members have an access level (admin, editor, viewer) and roles: PO, PM, BA, UX, QA, Dev.
+Members have an access level (admin, editor, viewer) and roles. Each project defines its own roles
+under **People & roles**. A new project starts from a suggested preset (PO, PM, BA, UX, QA, Dev, the
+roles the built-in flows sign with). Admins can then:
+- rename a role (label, name, description, color),
+- add a role from the suggestions (Tech lead, Security, Ops, Data, Compliance, Stakeholder) or make their own,
+- remove a role. A role that still signs a gate in one of the project's flows can't be removed until
+  that flow is changed in the Library. Removing a role takes it away from members and open invites.
+
+Flows refer to roles by key, so a custom flow can have a gate signed by, say, `sec`. Saving a flow that
+names a role the project doesn't have is refused.
 The **Overview** shows a per-role lens: the steps waiting on you, and your role card.
 Gates G1–G5 are signed by the roles the flow names. The server refuses a signature when:
 - the signer doesn't hold the role,
@@ -119,9 +133,27 @@ Docs are co-edited live (Yjs over WebSocket, with remote cursors). Saving a vers
 the doc, and the gate checks then look at that version. Boards, threads, presence and run output
 update through Postgres `LISTEN/NOTIFY`.
 
+## Sources: repositories, Jira and Confluence
+
+A project connects any number of **sources** under **Sources**, each by name: say `backend`, `frontend` and
+`mobile` (GitHub or Bitbucket), `jira` and `specs` (Confluence). Each source has purposes:
+- **context**: agents may read it,
+- **work**: code or tickets change there,
+- **tracker**: work items get pushed there as issues.
+
+**References** are what agents read. Attach a Confluence page, a repo file, a Jira issue or a URL to a work
+item (Links tab), or to the whole project (Sources page). Helion keeps a snapshot of its content. References
+marked "for agents" reach every agent working on that item **and everything under it**, so a spec page
+attached to a horizon is read by the builder of a slice three levels down. The goldfish never gets them
+(it reviews cold); to put a page in front of gates and reviews, **import** it as a document (for example a
+BA's Confluence spec becomes the day's `spec.md`, re-importable when the page changes).
+
+**Work areas** say which work sources an item changes (backend, mobile). Children inherit them, and agents
+and harnesses are told to change code or tickets only there.
+
 ## Connecting tools
 
-- **Claude Code / Copilot / Codex / Cursor**: under **Integrations → Download repo files** (or
+- **Claude Code / Copilot / Codex / Cursor**: under **Sources → Download repo files** (or
   **Open a sync PR on GitHub**) you get `AGENTS.md`, `CLAUDE.md`, skills in `.claude/skills` and
   `.github/skills`, agents in `.claude/agents` and `.github/agents`, the glossary, ADRs and the work item
   artifacts. Project customizations are included.
@@ -130,16 +162,21 @@ update through Postgres `LISTEN/NOTIFY`.
   claude mcp add --transport http helion http://localhost:8787/mcp --header "Authorization: Bearer hln_…"
   ```
   Tools: `list_projects`, `list_work_items`, `get_work_item`, `get_skill`, `write_artifact`,
-  `post_message`, `complete_step`. `complete_step` refuses gates and reviews, which stay with humans.
-- **GitHub**: create issues from items and slices, link PRs (the goldfish verifies the diff),
-  a webhook that links PRs mentioning `KEY-n`, and the sync PR.
-- **Jira Cloud / Bitbucket Cloud**: push items and slices, link issues and PRs, refresh their state.
+  `post_message`, `complete_step`, and for sources `list_sources`, `read_source` (a Confluence page,
+  repo file or Jira issue as markdown) and `search_source`. `get_work_item` lists the item's work areas and
+  references. `complete_step` refuses gates and reviews, which stay with humans.
+- **GitHub**: create issues from items and their children, link PRs (the goldfish verifies the diff),
+  read files, search code, one webhook URL per project that links PRs mentioning `KEY-n` in any of its
+  repositories, and the sync PR.
+- **Jira Cloud / Bitbucket Cloud**: push items and children, link issues and PRs, read issues and files.
+- **Confluence (Cloud, or Data Center with a personal access token)**: search pages, attach them as
+  references, import them as markdown (code blocks, tables, task lists and panels are converted).
 
 ## Customizing
 Under **Library** you can edit any skill, agent, flow (JSON with a visual preview), role card or house
 rule for a project. Saving creates a project version on top of the built-in; **Reset** goes back to
 the built-in. The server validates edits: skill and agent frontmatter must be valid, and in flows,
-step ids must be unique and gate signers must be real roles. The built-ins are read from `toolkit/`
+step ids must be unique and every role a flow names must be one of the project's roles. The built-ins are read from `toolkit/`
 when the server starts.
 
 ## Layout
@@ -159,7 +196,8 @@ pnpm build       # builds the SPA into apps/server/public; `pnpm start` serves b
 
 ## Known limits (POC)
 - Yjs docs live in the memory of a single instance. Run one instance for now; see HEL-1 in the demo and ADR 0001.
-- Jira and Bitbucket clients follow the public APIs but haven't been tested against live sites yet (HEL-3).
+- Jira, Bitbucket and Confluence clients follow the public APIs but haven't been tested against live sites yet (HEL-3).
+- References are snapshots: refresh or re-import them when the page changes (no Confluence webhooks yet).
 - Email/password auth only: no SSO, and no email delivery (invites are links you copy).
 - The web bundle is a single 1.3 MB chunk (HEL-2).
 

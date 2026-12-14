@@ -1,5 +1,5 @@
 import { sql } from './db.ts';
-import { STAGES, childLevel, hasFlow, levelIndex, stageOfSteps, type FlowDef, type FlowStep, type Level } from './domain.ts';
+import { STAGES, childLevel, hasFlow, levelDef, levelIndex, stageOfSteps, type FlowDef, type FlowStep, type Level } from './domain.ts';
 import { publish } from './hub.ts';
 import { getFlow } from './library.ts';
 import { getOrCreateArtifact, resolvePath, slugify, writeVersion } from './artifacts.ts';
@@ -9,6 +9,7 @@ import { httpError } from './auth.ts';
 export type WorkItem = {
   id: string;
   project_id: string;
+  areas: string[];
   number: number;
   slug: string;
   title: string;
@@ -57,7 +58,8 @@ export async function createWorkItem(input: {
   const level: Level = input.level ?? (parent ? childLevel(parent.level) : 'day');
   if (parent && levelIndex(level) <= levelIndex(parent.level)) throw httpError(400, `A ${level} cannot sit under a ${parent.level}`);
   if (parent?.level === 'spark') throw httpError(400, 'Sparks have no children');
-  const flowKey = hasFlow(level) ? (input.flowKey === 'none' ? 'flow-lite' : input.flowKey) : 'none';
+  // Sparks never run a flow; horizons and arcs may roll up instead; days and slices always run one.
+  const flowKey = !hasFlow(level) ? 'none' : input.flowKey === 'none' && (level === 'day' || level === 'slice') ? 'flow-lite' : input.flowKey || levelDef(level).defaultFlow;
   const flow = await getFlow(input.projectId, flowKey);
   const w = await sql.begin(async (tx) => {
     await tx`select pg_advisory_xact_lock(hashtext(${input.projectId}))`;
@@ -158,15 +160,15 @@ export async function reparent(w: WorkItem, parentId: string | null, userId: str
 /** Derive the stage from step progress; finish parents when all slices are done. */
 export async function recompute(workItemId: string) {
   const w = await getWorkItem(workItemId);
-  if (!hasFlow(w.level)) return rollup(w);
+  if (w.flow_key === 'none') return rollup(w);
   const flow = await getFlow(w.project_id, w.flow_key);
   await ensureSteps(w.id, flow);
   const statuses = await stepStatuses(w.id);
   for (const step of flow.steps) {
     if (step.kind !== 'build' || statuses.get(step.id) === 'done') continue;
-    const kids = await sql`select status from work_items where parent_id = ${w.id} and status <> 'dropped' and level in ('day', 'slice')`;
+    const kids = await sql`select status from work_items where parent_id = ${w.id} and status <> 'dropped' and level <> 'spark'`;
     if (kids.length && kids.every((k) => k.status === 'done')) {
-      await sql`update work_item_steps set status = 'done', note = 'all slices done', updated_at = now() where work_item_id = ${w.id} and step_id = ${step.id}`;
+      await sql`update work_item_steps set status = 'done', note = 'everything under it is done', updated_at = now() where work_item_id = ${w.id} and step_id = ${step.id}`;
       statuses.set(step.id, 'done');
     }
   }
@@ -198,7 +200,7 @@ export async function setStepStatus(w: WorkItem, step: FlowStep, status: 'todo' 
 
 /** Board drag. Moving forward requires every gate on the way to be approved; non-gate steps are skipped or completed. */
 export async function moveToStage(w: WorkItem, flow: FlowDef, target: string, userId: string) {
-  if (!hasFlow(w.level)) throw httpError(400, `A ${w.level} has no flow: it moves with its children`);
+  if (w.flow_key === 'none') throw httpError(400, `This ${w.level} has no flow: it moves with its children`);
   const order: readonly string[] = STAGES;
   const ti = order.indexOf(target);
   // Dragging back from verify into build is an iteration: reopen the noon loop with a reason.
@@ -249,18 +251,26 @@ export function parseSlices(md: string) {
   return out;
 }
 
+/** Turn the plan doc (arcs.md, days.md or slices.md) into child items one level down. */
 export async function createSlices(w: WorkItem, userId: string) {
-  const { workItemId, path } = await resolvePath(w.project_id, w, 'slices.md');
+  const doc = levelDef(w.level).plan;
+  if (!doc) throw httpError(400, `A ${w.level} has no plan doc to create children from`);
+  const level = childLevel(w.level);
+  const { workItemId, path } = await resolvePath(w.project_id, w, doc);
   const [a] = await sql`select content from artifacts where project_id = ${w.project_id} and path = ${path} and work_item_id is not distinct from ${workItemId}`;
-  if (!a?.content.trim()) throw httpError(400, 'Write slices.md first (run slice-work)');
+  if (!a?.content.trim()) throw httpError(400, `Write ${doc} first (run slice-work)`);
   const slices = parseSlices(a.content);
-  if (!slices.length) throw httpError(400, 'No slices found: use "## Slice title" headings or a numbered list');
+  if (!slices.length) throw httpError(400, `No ${level}s found in ${doc}: use "## Title" headings or a numbered list`);
   const existing = new Set((await sql`select title from work_items where parent_id = ${w.id}`).map((r) => r.title));
+  const from = `${w.level[0].toUpperCase()}${w.level.slice(1)} #${w.number} ${w.title} (work/${w.number}-${w.slug}/)`;
   const created = [];
   for (const s of slices) {
     if (existing.has(s.title)) continue;
-    const ticket = `# ${s.title}\n\nSlice of #${w.number} ${w.title}. Spec: work/${w.number}-${w.slug}/spec.md\n\n${s.body || '## Acceptance examples\n- Given … When … Then …'}\n`;
-    created.push(await createWorkItem({ projectId: w.project_id, userId, title: s.title, flowKey: 'flow-lite', level: 'slice', parentId: w.id, initialDocs: { 'ticket.md': ticket } }));
+    const initialDocs: Record<string, string> =
+      level === 'slice' ? { 'ticket.md': `# ${s.title}\n\nSlice of #${w.number} ${w.title}. Spec: work/${w.number}-${w.slug}/spec.md\n\n${s.body || '## Acceptance examples\n- Given … When … Then …'}\n` }
+      : level === 'day' ? { 'brief.md': `# ${s.title}\n\nPart of ${from}.\n\n## Idea\n${s.body || '_What problem, for whom?_'}\n\n## Job\n\n## Success measure\n\n## Appetite\n\n## Decisions\n\n## Open questions\n` }
+      : { [`${level}.md`]: `# ${level === 'arc' ? 'Arc' : 'Horizon'}: ${s.title}\n\nPart of ${from}.\n\n${s.body}\n\n## Goal\n\n## Days\n\n## Done when\n\n## Risks\n` };
+    created.push(await createWorkItem({ projectId: w.project_id, userId, title: s.title, flowKey: levelDef(level).defaultFlow, level, parentId: w.id, initialDocs }));
   }
   return created;
 }
@@ -271,7 +281,7 @@ export async function createSlices(w: WorkItem, userId: string) {
  * to iterations.md, which the builder reads. When the build step is fed by slices, a fix slice is added.
  */
 export async function iterate(w: WorkItem, flow: FlowDef, reason: string, userId: string, by?: string) {
-  if (!hasFlow(w.level)) throw httpError(400, `A ${w.level} has no flow to iterate`);
+  if (w.flow_key === 'none') throw httpError(400, `This ${w.level} has no flow to iterate`);
   const noon = flow.steps.filter((s) => s.stage === 'build' || s.stage === 'verify');
   if (!noon.some((s) => s.stage === 'build')) throw httpError(400, `The ${flow.name} flow has no build stage to iterate on`);
   if (w.status === 'done' || w.status === 'dropped') throw httpError(409, 'This work item is closed');

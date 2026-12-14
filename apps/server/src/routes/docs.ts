@@ -7,6 +7,7 @@ import { getOrCreateArtifact, snapshot, writeVersion, type Artifact } from '../a
 import { openDocText } from '../collab.ts';
 import { publish } from '../hub.ts';
 import { logActivity } from '../activity.ts';
+import { assertRoles, flowRoleUses } from '../roles.ts';
 import { getLibraryItem, listLibrary, parseFrontmatter, type LibraryType } from '../library.ts';
 import { exportFiles } from '../export.ts';
 import { encrypt } from '../crypto.ts';
@@ -151,6 +152,7 @@ export function docRoutes(app: FastifyInstance) {
         if (s.kind === 'gate' && !s.gate?.signers?.length) throw httpError(400, `Gate ${s.id} needs signers`);
       }
       flow.key = name;
+      await assertRoles(pid, [...flowRoleUses(flow).keys()]);
       body.content = JSON.stringify(flow, null, 2);
       description = description || flow.when || '';
       const builtin = await getLibraryItem(pid, 'flow', name);

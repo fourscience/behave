@@ -85,7 +85,7 @@ export function InvitePage() {
       <div className="card w-full max-w-sm space-y-3 p-5">
         <h1 className="text-lg font-semibold">Join {inv.data.project_name}</h1>
         <p className="text-sm text-stone-600">Access: <b>{inv.data.access}</b></p>
-        <div className="flex gap-1">{(inv.data.roles as Role[]).map((r) => <RoleChip key={r} role={r} />)}</div>
+        <div className="flex gap-1">{(inv.data.roles as Role[]).map((r) => <RoleChip key={r} role={r} defs={inv.data.role_defs} />)}</div>
         <ErrorText error={accept.error} />
         <button className="btn btn-primary w-full justify-center" onClick={() => accept.mutate()}>Accept invite</button>
       </div>

@@ -14,6 +14,8 @@ import { getFlow, getLibraryItem } from './library.ts';
 import { logActivity } from './activity.ts';
 import { publish } from './hub.ts';
 import { ancestors, stepStatuses } from './workitems.ts';
+import { referencesFor, sourcesBrief } from './sources.ts';
+import { describeSource, fetchReference, getSource, listSources, searchSource } from './integrations/index.ts';
 
 const text = (t: string) => ({ content: [{ type: 'text' as const, text: t }] });
 const json = (v: unknown) => text(JSON.stringify(v, null, 2));
@@ -59,6 +61,7 @@ function buildServer(user: User) {
     const glossary = await sql`select content from artifacts where project_id = ${w.project_id} and work_item_id is null and path = 'GLOSSARY.md'`;
     const feedback = await openFeedback(w.id);
     const why = await ancestors(w as never);
+    const refs = await referencesFor(w as never, { content: false, onlyInContext: false });
     const kids = await sql`select number, level, title, stage, status from work_items where parent_id = ${w.id} and status <> 'dropped' order by number`;
     const pkey = key.split('-')[0].toUpperCase();
     return text([
@@ -70,8 +73,34 @@ function buildServer(user: User) {
       ...[...docs, ...parentDocs].map((d) => `\n<document path="${d.path}" version="${d.version}">\n${d.content}\n</document>`),
       glossary[0] ? `\n<document path="GLOSSARY.md">\n${glossary[0].content}\n</document>` : '',
       feedback.length ? `\n## Open human feedback\n${FEEDBACK_RULES}\n${formatFeedback(feedback)}` : '',
+      `\n${await sourcesBrief(w as never)}`,
+      refs.length ? `\n## References (read with read_source when you need one)\n${refs.map((r) => `- [${r.origin}] ${r.title}: ${r.source ? `read_source(source="${r.source}", ref="${r.external_id}")` : r.url}${r.artifact_path ? ` · imported as ${r.artifact_path}` : ''}`).join('\n')}` : '',
     ].join('\n'));
   });
+
+  async function projectFor(key: string) {
+    const [p] = await sql`select p.id from projects p join project_members m on m.project_id = p.id and m.user_id = ${user.id} where p.key = ${key.toUpperCase()}`;
+    if (!p && !user.is_admin) throw new Error(`Project ${key} not found`);
+    return p?.id ?? (await sql`select id from projects where key = ${key.toUpperCase()}`)[0]?.id;
+  }
+
+  server.registerTool('list_sources', {
+    description: 'List the repositories, Jira projects and Confluence spaces connected to a project, with their names and purposes (context = read it, work = code or tickets change there, tracker = work items are pushed there).',
+    inputSchema: { project: z.string().describe('Project key, e.g. HEL') },
+  }, async ({ project }) => text((await listSources(await projectFor(project))).map((s) => `- ${describeSource(s as never)}`).join('\n') || 'No sources connected.'));
+
+  server.registerTool('read_source', {
+    description: 'Read one thing from a connected source as markdown: a Confluence page (id or URL), a repository file (path), or a Jira issue (key).',
+    inputSchema: { project: z.string(), source: z.string().describe('Source name from list_sources, e.g. backend or specs'), ref: z.string().describe('Page id/URL, file path or issue key') },
+  }, async ({ project, source, ref }) => {
+    const r = (await fetchReference(await getSource(await projectFor(project), source), ref)).remote;
+    return text(`Source: ${r.url}${r.state ? ` (${r.state})` : ''}\n\n${r.content ?? ''}`);
+  });
+
+  server.registerTool('search_source', {
+    description: 'Search a connected source: Confluence pages, Jira issues or GitHub code. Returns titles and refs to pass to read_source.',
+    inputSchema: { project: z.string(), source: z.string(), query: z.string() },
+  }, async ({ project, source, query }) => json(await searchSource(await getSource(await projectFor(project), source), query)));
 
   server.registerTool('get_skill', {
     description: 'Get the full SKILL.md of a Helion skill (project customizations included), e.g. tdd-cycle, goldfish-review, debug-systematically.',

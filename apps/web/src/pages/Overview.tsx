@@ -6,11 +6,9 @@ import { api } from '../lib/api.ts';
 import { useMeta, useProject, useProjectKey } from '../lib/hooks.ts';
 import { useFlows, useLibrary } from '../lib/flows.ts';
 import { useItems } from './Board.tsx';
-import { Markdown, PageHeader, PHASE_STYLE, RoleChip, ROLE_NAME, StageBadge } from '../components/ui.tsx';
+import { Markdown, PageHeader, PHASE_STYLE, RoleChip, roleDef, StageBadge } from '../components/ui.tsx';
 import type { Role } from '../lib/types.ts';
 import { ActivityList } from './ActivityPage.tsx';
-
-const ROLE_FILE: Record<Role, string> = { po: 'po', pm: 'pm', ba: 'ba', ux: 'ux', qa: 'qa', dev: 'dev' };
 
 /** The project through the lens of one role: what you bring, what waits for you, what you hand over. */
 export function OverviewPage() {
@@ -21,14 +19,16 @@ export function OverviewPage() {
   const { byKey } = useFlows();
   const roles = useLibrary('role');
   const myRoles = project.data?.me.roles ?? [];
-  const [lens, setLens] = useState<Role>(myRoles[0] ?? 'po');
+  const defs = project.data?.roles ?? [];
+  const [lens, setLens] = useState<Role>(myRoles[0] ?? defs[0]?.key ?? 'po');
+  const lensDef = roleDef(defs, lens);
   const inbox = useQuery({ queryKey: ['inbox'], queryFn: () => api<{ gates: any[] }>('/api/inbox') });
   const active = (items.data ?? []).filter((w) => w.status === 'active');
   const waitingSteps = active.flatMap((w) => {
     const step = byKey[w.flow_key]?.steps.find((s) => s.id === w.active_step);
     return step && step.owners.includes(lens) ? [{ w, step }] : [];
   });
-  const card = roles.data?.find((r) => r.name === ROLE_FILE[lens]);
+  const card = roles.data?.find((r) => r.name === lens);
   const gates = (inbox.data?.gates ?? []).filter((g) => g.project_key === key);
 
   return (
@@ -50,9 +50,9 @@ export function OverviewPage() {
 
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <span className="text-sm text-stone-500">View as</span>
-        {meta.data?.roles.map((r) => (
+        {defs.map(({ key: r, name }) => (
           <button key={r} onClick={() => setLens(r)} className={`rounded-full border px-2.5 py-1 text-sm ${lens === r ? 'border-stone-900 bg-stone-900 text-white' : 'border-stone-300 bg-white hover:border-stone-500'}`}>
-            {ROLE_NAME[r]}{myRoles.includes(r) ? ' ·  you' : ''}
+            {name}{myRoles.includes(r) ? ' ·  you' : ''}
           </button>
         ))}
       </div>
@@ -60,7 +60,7 @@ export function OverviewPage() {
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="space-y-6 lg:col-span-2">
           <section>
-            <h2 className="label">Steps waiting for the {ROLE_NAME[lens]}</h2>
+            <h2 className="label">Steps waiting for the {lensDef.name}</h2>
             <div className="card divide-y divide-stone-100">
               {waitingSteps.length === 0 && <p className="p-4 text-sm text-stone-500">Nothing is waiting on this role right now.</p>}
               {waitingSteps.map(({ w, step }) => (
@@ -95,7 +95,7 @@ export function OverviewPage() {
         </div>
         <aside className="card h-fit p-4">
           <div className="label">Role card</div>
-          {card ? <Markdown>{card.content}</Markdown> : <p className="text-sm text-stone-500">No role card.</p>}
+          {card ? <Markdown>{card.content}</Markdown> : <><h3 className="font-semibold">{lensDef.name}</h3><p className="mt-1 text-sm text-stone-600">{lensDef.description || 'No description yet. Add one under People & roles.'}</p></>}
         </aside>
       </div>
     </div>

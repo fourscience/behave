@@ -3,20 +3,21 @@ import { Link, useParams, useSearchParams } from 'react-router';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import {
   CheckCircle2, Circle, CircleDot, SkipForward, ShieldCheck, ShieldX, Bot, FileText, Hammer, Search, Play, GitPullRequest,
-  ExternalLink, RefreshCw, Trash2, Send, Save, Layers, Plus, AlertTriangle, Lock, Link2,
+  ExternalLink, RefreshCw, Trash2, Send, Save, Layers, Plus, AlertTriangle, Lock, Link2, GitBranch, BookOpen,
 } from 'lucide-react';
+import { ReferencePicker, ReferenceRow } from '../components/References.tsx';
 import { api, ApiError } from '../lib/api.ts';
 import { queryClient } from '../lib/query.ts';
 import { rt } from '../lib/realtime.ts';
 import { useMe, useMeta, usePresence, useProject, useProjectKey, useRunText } from '../lib/hooks.ts';
 import { useItems } from './Board.tsx';
 import type { FlowStep, Gate, Role, Run, WorkItem } from '../lib/types.ts';
-import { Avatar, Empty, ErrorText, Markdown, Modal, PHASE_STYLE, RoleChip, Spinner, StageBadge, Tabs, timeAgo, VerdictBadge, ROLE_LABEL } from '../components/ui.tsx';
+import { Avatar, Empty, ErrorText, Markdown, Modal, PHASE_STYLE, RoleChip, Spinner, StageBadge, Tabs, timeAgo, VerdictBadge, roleDef, useRoleDefs } from '../components/ui.tsx';
 import { DocEditor } from '../components/DocEditor.tsx';
 import { IterateButton } from '../components/Iterate.tsx';
 import { LevelChip } from '../components/Level.tsx';
 import { ChildrenList, Overview } from '../components/Children.tsx';
-import { LEVEL_ORDER, LEVEL_STYLE } from '../lib/hierarchy.ts';
+import { childLevel, LEVEL_ORDER, LEVEL_STYLE, PLAN_DOC } from '../lib/hierarchy.ts';
 import { NewWorkItem } from '../components/NewWorkItem.tsx';
 import { CopyBlock } from './Profile.tsx';
 import { ActivityList } from './ActivityPage.tsx';
@@ -229,7 +230,7 @@ function StepPanel({ w, step, status, canEdit, openDoc }: { w: WorkItem; step: F
             </div>
           )}
           {step.kind === 'build' && <HarnessHandoff w={w} step={step} />}
-          {step.id === 'slices' && <SlicesBox w={w} canEdit={canEdit} />}
+          {step.artifact && step.artifact === PLAN_DOC[w.level] && <SlicesBox w={w} canEdit={canEdit} />}
           {step.agent && canEdit && <RunBox w={w} step={step} policy={policy} />}
           <StepRuns w={w} step={step} />
           {canEdit && (
@@ -370,15 +371,17 @@ function HarnessHandoff({ w, step }: { w: WorkItem; step: FlowStep }) {
 
 function SlicesBox({ w, canEdit }: { w: WorkItem; canEdit: boolean }) {
   const [adding, setAdding] = useState(false);
+  const doc = PLAN_DOC[w.level];
+  const kid = childLevel(w.level);
   const make = useMutation({ mutationFn: () => api(`/api/work-items/${w.id}/slices`, { body: {} }), onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['item', w.id] }); queryClient.invalidateQueries({ queryKey: ['items'] }); } });
   return (
     <div className="card space-y-2 p-4">
-      <div className="flex items-center gap-2 font-medium"><Layers size={16} />Slices become lite work items</div>
-      <p className="text-sm text-stone-600">Each "## heading" (or numbered line) in slices.md becomes a child work item on the lite flow: builder, goldfish verify, G3. The build step finishes when all slices are done.</p>
-      {canEdit && <div className="flex gap-2"><button className="btn btn-primary" onClick={() => make.mutate()} disabled={make.isPending}>Create slice items from slices.md</button><button className="btn" onClick={() => setAdding(true)}><Plus size={14} />Add a slice by hand</button></div>}
-      {make.data && <p className="text-sm text-emerald-700">Created {make.data.created} new slice(s).</p>}
+      <div className="flex items-center gap-2 font-medium"><Layers size={16} />Each {kid} becomes its own work item</div>
+      <p className="text-sm text-stone-600">Each "## heading" (or numbered line) in {doc} becomes a child {kid} that runs its own flow. The build step here finishes when every {kid} under it is done.</p>
+      {canEdit && <div className="flex gap-2"><button className="btn btn-primary" onClick={() => make.mutate()} disabled={make.isPending}>Create {kid}s from {doc}</button><button className="btn" onClick={() => setAdding(true)}><Plus size={14} />Add a {kid} by hand</button></div>}
+      {make.data && <p className="text-sm text-emerald-700">Created {make.data.created} new {kid}(s).</p>}
       <ErrorText error={make.error} />
-      {adding && <NewWorkItem parentId={w.id} defaultFlow="flow-lite" onClose={() => setAdding(false)} />}
+      {adding && <NewWorkItem parentId={w.id} onClose={() => setAdding(false)} />}
     </div>
   );
 }
@@ -391,6 +394,8 @@ function GatePanel({ w, step, canEdit, openDoc }: { w: WorkItem; step: FlowStep;
   const gate = w.gates.find((g) => g.step_id === step.id);
   const g = step.gate!;
   const checks = useQuery({ queryKey: ['checks', w.id, step.id, w.artifacts.map((a) => a.my_read_version).join()], queryFn: () => api<{ rule: string; ok: boolean; message: string }[]>(`/api/work-items/${w.id}/gates/${step.id}/checks`) });
+  const defs = useRoleDefs();
+  const label = (r: Role) => roleDef(defs, r).label;
   const myRoles = w.me.roles.filter((r) => [...g.signers, ...(g.optionalSigners ?? [])].includes(r));
   const [role, setRole] = useState<Role | ''>(myRoles[0] ?? '');
   const [comment, setComment] = useState('');
@@ -453,10 +458,10 @@ function GatePanel({ w, step, canEdit, openDoc }: { w: WorkItem; step: FlowStep;
         </div>
       )}
       {canEdit && gate?.status !== 'approved' && (
-        myRoles.length === 0 ? <Empty>You do not hold a role that signs this gate ({[...g.signers, ...(g.optionalSigners ?? [])].map((r) => ROLE_LABEL[r]).join(', ')}). Ask an admin in People & roles.</Empty> : (
+        myRoles.length === 0 ? <Empty>You do not hold a role that signs this gate ({[...g.signers, ...(g.optionalSigners ?? [])].map(label).join(', ')}). Ask an admin in People & roles.</Empty> : (
           <div className="card space-y-3 p-4">
             <div className="flex flex-wrap items-center gap-2 text-sm">Sign as
-              <select className="input w-auto" value={role} onChange={(e) => setRole(e.target.value as Role)}>{myRoles.map((r) => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}</select>
+              <select className="input w-auto" value={role} onChange={(e) => setRole(e.target.value as Role)}>{myRoles.map((r) => <option key={r} value={r}>{label(r)}</option>)}</select>
             </div>
             <textarea className="input" rows={2} placeholder="Comment (why, conditions, follow-ups)" value={comment} onChange={(e) => setComment(e.target.value)} />
             {failing.length > 0 && <input className="input border-amber-300" placeholder="Override reason (required to approve with failing checks; it is logged)" value={override} onChange={(e) => setOverride(e.target.value)} />}
@@ -590,6 +595,8 @@ function SaveToArtifact({ w, message, onClose }: { w: WorkItem; message: { id: s
 
 // ---------------- Runs & links ----------------
 
+const WORK_LINKS = ['github_pr', 'github_issue', 'bitbucket_pr', 'bitbucket_issue'];
+
 function RunsTab({ w }: { w: WorkItem }) {
   const key = useProjectKey();
   const runs = useQuery({ queryKey: ['runs', key, w.id], queryFn: () => api<Run[]>(`/api/projects/${key}/runs?workItem=${w.id}`) });
@@ -603,62 +610,106 @@ function RunsTab({ w }: { w: WorkItem }) {
 
 function LinksTab({ w, canEdit }: { w: WorkItem; canEdit: boolean }) {
   const key = useProjectKey();
-  const integrations = useQuery({ queryKey: ['integrations', key], queryFn: () => api<{ items: { kind: string }[] }>(`/api/projects/${key}/integrations`) });
-  const connected = new Set(integrations.data?.items.map((i) => i.kind));
-  const [kind, setKind] = useState('github_pr');
-  const [ref, setRef] = useState('');
   const inv = () => queryClient.invalidateQueries({ queryKey: ['item', w.id] });
-  const add = useMutation({ mutationFn: () => api(`/api/work-items/${w.id}/links`, { body: { kind, ref } }), onSuccess: () => { setRef(''); inv(); } });
-  const push = useMutation({ mutationFn: (b: { kind: string; children: boolean }) => api(`/api/work-items/${w.id}/push`, { body: b }), onSuccess: inv });
+  const refs = w.links.filter((l) => !WORK_LINKS.includes(l.kind));
+  const work = w.links.filter((l) => WORK_LINKS.includes(l.kind));
+  const repos = w.sources.filter((s) => s.kind === 'github' || s.kind === 'bitbucket');
+  const workSources = w.sources.filter((s) => s.purposes.includes('work'));
+  const trackers = w.sources.filter((s) => s.purposes.includes('tracker'));
+  const [repo, setRepo] = useState(repos[0]?.name ?? '');
+  const [prRef, setPrRef] = useState('');
+  const [prKind, setPrKind] = useState<'pr' | 'issue'>('pr');
+  const repoKind = repos.find((r) => r.name === repo)?.kind ?? 'github';
+  const attach = useMutation({ mutationFn: (b: object) => api(`/api/work-items/${w.id}/links`, { body: b }), onSuccess: inv });
+  const linkPr = useMutation({ mutationFn: () => api(`/api/work-items/${w.id}/links`, { body: { source: repo, kind: `${repoKind}_${prKind}`, ref: prRef } }), onSuccess: () => { setPrRef(''); inv(); } });
+  const push = useMutation({ mutationFn: (b: { source: string; children: boolean }) => api(`/api/work-items/${w.id}/push`, { body: b }), onSuccess: inv });
   const refresh = useMutation({ mutationFn: (id: string) => api(`/api/links/${id}/refresh`, { body: {} }), onSuccess: inv });
   const del = useMutation({ mutationFn: (id: string) => api(`/api/links/${id}`, { method: 'DELETE' }), onSuccess: inv });
-  const prs = useQuery({ queryKey: ['prs', key], queryFn: () => api<any[]>(`/api/projects/${key}/integrations/github/prs`), enabled: connected.has('github') && kind === 'github_pr' });
+  const areas = useMutation({ mutationFn: (a: string[]) => api(`/api/work-items/${w.id}`, { method: 'PATCH', body: { areas: a } }), onSuccess: inv });
+  const prs = useQuery({ queryKey: ['prs', key, repo], queryFn: () => api<any[]>(`/api/projects/${key}/sources/${repos.find((r) => r.name === repo)!.id}/prs`), enabled: !!repo && prKind === 'pr', retry: false });
   return (
     <div className="mx-auto max-w-3xl space-y-5 p-5">
-      <div className="card divide-y divide-stone-100">
-        {w.links.length === 0 && <p className="p-4 text-sm text-stone-500">Nothing linked. Link the pull request so the goldfish can verify the diff.</p>}
-        {w.links.map((l) => (
-          <div key={l.id} className="flex items-center gap-2 p-3 text-sm">
-            {l.kind.endsWith('_pr') ? <GitPullRequest size={14} /> : <Link2 size={14} />}
-            <span className="chip bg-stone-100 text-stone-600">{l.kind.replace('_', ' ')}</span>
-            <a className="min-w-0 flex-1 truncate underline" href={l.url} target="_blank" rel="noreferrer">{l.external_id} {l.title}</a>
-            <span className="chip bg-stone-100">{l.state}</span>
-            <button className="btn btn-ghost p-1" onClick={() => refresh.mutate(l.id)} title="Refresh"><RefreshCw size={13} /></button>
-            <a className="btn btn-ghost p-1" href={l.url} target="_blank" rel="noreferrer"><ExternalLink size={13} /></a>
-            {canEdit && <button className="btn btn-ghost p-1" onClick={() => del.mutate(l.id)} title="Unlink"><Trash2 size={13} /></button>}
+      {w.sources.length === 0 && <Empty>No sources connected. Connect repositories, Jira and Confluence under <Link className="underline" to={`/p/${key}/sources`}>Sources</Link>.</Empty>}
+
+      {workSources.length > 0 && (
+        <section className="card p-4">
+          <div className="flex items-center gap-2 font-medium"><GitBranch size={15} />Where the work happens</div>
+          <p className="mb-2 text-xs text-stone-500">Agents and harnesses change code or tickets only here. Empty means it inherits: now <b>{w.effective_areas.areas.join(', ') || 'nothing'}</b> from {w.effective_areas.from}.</p>
+          <div className="flex flex-wrap gap-3">
+            {workSources.map((s) => (
+              <label key={s.id} className="flex items-center gap-1.5 text-sm">
+                <input type="checkbox" disabled={!canEdit} checked={w.areas.includes(s.name)} onChange={(e) => areas.mutate(e.target.checked ? [...w.areas, s.name] : w.areas.filter((x) => x !== s.name))} />
+                {s.name} <span className="text-xs text-stone-400">{s.kind}</span>
+              </label>
+            ))}
           </div>
-        ))}
-      </div>
-      <ErrorText error={refresh.error} />
-      {canEdit && (
-        <>
-          <form className="card space-y-2 p-4" onSubmit={(e) => { e.preventDefault(); add.mutate(); }}>
-            <div className="font-medium">Link</div>
-            <div className="flex gap-2">
-              <select className="input w-auto" value={kind} onChange={(e) => setKind(e.target.value)}>
-                <option value="github_pr">GitHub PR</option><option value="github_issue">GitHub issue</option><option value="jira_issue">Jira issue</option><option value="bitbucket_pr">Bitbucket PR</option><option value="url">Any URL</option>
-              </select>
-              <input className="input" list="open-prs" placeholder={kind === 'jira_issue' ? 'ABC-123' : kind === 'url' ? 'https://…' : 'number or URL'} value={ref} onChange={(e) => setRef(e.target.value)} />
-              <datalist id="open-prs">{prs.data?.map((p) => <option key={p.external_id} value={p.external_id}>{p.title}</option>)}</datalist>
-              <button className="btn btn-primary" disabled={!ref}>Link</button>
+          <ErrorText error={areas.error} />
+        </section>
+      )}
+
+      <section>
+        <h2 className="label flex items-center gap-1"><BookOpen size={13} />References: specs, pages, files and issues agents can read</h2>
+        <div className="card divide-y divide-stone-100">
+          {refs.length === 0 && <p className="p-4 text-sm text-stone-500">Attach the Confluence pages, repo files or Jira issues this work builds on. Agents on this item and everything under it read the ones marked "for agents". Import one to make it a Helion document (a spec the gates and the goldfish can use).</p>}
+          {refs.map((l) => <ReferenceRow key={l.id} l={l} canEdit={canEdit} invalidate={inv} />)}
+        </div>
+        {w.inherited_refs.length > 0 && (
+          <div className="mt-2 rounded-md bg-stone-50 p-3 text-xs text-stone-600">
+            <div className="mb-1 font-medium">Also read by agents here, from above:</div>
+            {w.inherited_refs.map((r) => (
+              <div key={r.id} className={r.in_context ? '' : 'text-stone-400 line-through'}>
+                <a className="underline" href={r.url} target="_blank" rel="noreferrer">{r.title}</a> <span className="text-stone-400">· {r.source ?? 'url'} · on {r.origin}</span>
+              </div>
+            ))}
+          </div>
+        )}
+        {canEdit && w.sources.some((s) => s.kind !== 'bitbucket' || s.purposes.includes('context')) && (
+          <div className="card mt-3 p-4"><ReferencePicker sources={w.sources} onAttach={(b) => attach.mutate(b)} pending={attach.isPending} error={attach.error} /></div>
+        )}
+      </section>
+
+      <section>
+        <h2 className="label flex items-center gap-1"><GitPullRequest size={13} />Pull requests and issues</h2>
+        <div className="card divide-y divide-stone-100">
+          {work.length === 0 && <p className="p-4 text-sm text-stone-500">Nothing linked. Link the pull request so the goldfish can verify the diff.</p>}
+          {work.map((l) => (
+            <div key={l.id} className="flex items-center gap-2 p-3 text-sm">
+              {l.kind.endsWith('_pr') ? <GitPullRequest size={14} /> : <Link2 size={14} />}
+              {l.source && <span className="chip bg-stone-100 text-stone-600">{l.source}</span>}
+              <a className="min-w-0 flex-1 truncate underline" href={l.url} target="_blank" rel="noreferrer">#{l.external_id} {l.title}</a>
+              <span className="chip bg-stone-100">{l.state}</span>
+              <button className="btn btn-ghost p-1" onClick={() => refresh.mutate(l.id)} title="Refresh"><RefreshCw size={13} /></button>
+              {canEdit && <button className="btn btn-ghost p-1" onClick={() => del.mutate(l.id)} title="Unlink"><Trash2 size={13} /></button>}
             </div>
-            <ErrorText error={add.error} />
+          ))}
+        </div>
+        <ErrorText error={refresh.error} />
+        {canEdit && repos.length > 0 && (
+          <form className="card mt-3 flex flex-wrap gap-2 p-4" onSubmit={(e) => { e.preventDefault(); linkPr.mutate(); }}>
+            <select className="input w-auto" value={repo} onChange={(e) => setRepo(e.target.value)} aria-label="Repository">{repos.map((r) => <option key={r.id} value={r.name}>{r.name}</option>)}</select>
+            <select className="input w-auto" value={prKind} onChange={(e) => setPrKind(e.target.value as 'pr' | 'issue')}><option value="pr">pull request</option>{repoKind === 'github' && <option value="issue">issue</option>}</select>
+            <input className="input min-w-40 flex-1" list="open-prs" placeholder="number or URL" value={prRef} onChange={(e) => setPrRef(e.target.value)} />
+            <datalist id="open-prs">{prs.data?.map((p) => <option key={p.external_id} value={p.external_id}>{p.title}</option>)}</datalist>
+            <button className="btn btn-primary" disabled={!prRef}>Link</button>
+            <div className="w-full"><ErrorText error={linkPr.error} /></div>
           </form>
-          <div className="card space-y-2 p-4">
-            <div className="font-medium">Push to a tracker</div>
-            <p className="text-sm text-stone-600">Creates an issue with the ticket or spec and a link back here. Helion stays the source of truth for artifacts and gates.</p>
-            <div className="flex flex-wrap gap-2">
-              {(['github', 'jira', 'bitbucket'] as const).map((k) => (
-                <span key={k} className="flex gap-1">
-                  <button className="btn" disabled={!connected.has(k) || push.isPending} onClick={() => push.mutate({ kind: k, children: false })}>{k}</button>
-                  {w.children.length > 0 && <button className="btn" disabled={!connected.has(k) || push.isPending} onClick={() => push.mutate({ kind: k, children: true })}>{k} + slices</button>}
-                </span>
-              ))}
-            </div>
-            {connected.size === 0 && <p className="text-xs text-stone-500">Connect trackers under <Link className="underline" to={`/p/${key}/integrations`}>Integrations</Link>.</p>}
-            <ErrorText error={push.error} />
+        )}
+      </section>
+
+      {canEdit && trackers.length > 0 && (
+        <section className="card space-y-2 p-4">
+          <div className="font-medium">Push to a tracker</div>
+          <p className="text-sm text-stone-600">Creates an issue with the ticket or spec and a link back here. Helion stays the source of truth for artifacts and gates.</p>
+          <div className="flex flex-wrap gap-2">
+            {trackers.map((t) => (
+              <span key={t.id} className="flex gap-1">
+                <button className="btn" disabled={push.isPending} onClick={() => push.mutate({ source: t.name, children: false })}>{t.name}</button>
+                {w.children.length > 0 && <button className="btn" disabled={push.isPending} onClick={() => push.mutate({ source: t.name, children: true })}>{t.name} + children</button>}
+              </span>
+            ))}
           </div>
-        </>
+          <ErrorText error={push.error} />
+        </section>
       )}
     </div>
   );

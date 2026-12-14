@@ -3,6 +3,7 @@
 // agents, glossary, ADRs and work items. Mirrors toolkit/scripts/sync_agents.py.
 import { sql } from './db.ts';
 import { listLibrary, parseFrontmatter } from './library.ts';
+import { listRoles } from './roles.ts';
 
 const CLAUDE_TOOLS: Record<string, string[]> = { read: ['Read'], search: ['Grep', 'Glob'], edit: ['Edit', 'Write'], execute: ['Bash'], agent: [] };
 const yamlStr = (s: string) => '"' + s.replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"';
@@ -44,6 +45,9 @@ export async function exportFiles(projectId: string, opts: { workItems?: boolean
       if (it.name === 'method') files['docs/METHOD.md'] = it.content;
     }
   }
+  // Project roles: a role without its own guide in the library gets one from its description.
+  for (const r of await listRoles(projectId))
+    files[`roles/${r.key}.md`] ??= `# ${r.name} (${r.label})\n\n${r.description || 'A role defined in Helion for this project.'}\n`;
   files['CLAUDE.md'] = '@AGENTS.md\n';
   const docs = await sql`
     select a.path, a.content, w.number, w.slug from artifacts a left join work_items w on w.id = a.work_item_id

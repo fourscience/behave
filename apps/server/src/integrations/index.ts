@@ -1,19 +1,47 @@
-// GitHub, Jira and Bitbucket. Each project stores one config per kind; tokens
-// are encrypted at rest. Everything goes over the providers' REST APIs.
+// Sources: GitHub and Bitbucket repositories, Jira projects and Confluence spaces.
+// A project connects any number of each, by name (backend, frontend, specs...).
+// Tokens are encrypted at rest. Everything goes over the providers' REST APIs.
 import crypto from 'node:crypto';
+import TurndownService from 'turndown';
+import { gfm } from 'turndown-plugin-gfm';
 import { sql } from '../db.ts';
 import { decrypt } from '../crypto.ts';
 import { httpError } from '../auth.ts';
 import type { WorkItem } from '../workitems.ts';
 
-export type Kind = 'github' | 'jira' | 'bitbucket';
-type Integration = { id: string; project_id: string; kind: Kind; config: Record<string, string>; secret_enc: string | null };
-export type Remote = { external_id: string; url: string; title: string; state: string; meta?: Record<string, unknown> };
+export type Kind = 'github' | 'jira' | 'bitbucket' | 'confluence';
+export type Purpose = 'context' | 'work' | 'tracker';
+type Integration = { id: string; project_id: string; kind: Kind; name: string; purposes: Purpose[]; notes: string; config: Record<string, string>; secret_enc: string | null };
+export type Source = Integration & { token?: string };
+export type Remote = { external_id: string; url: string; title: string; state: string; meta?: Record<string, unknown>; content?: string };
 
-export async function getIntegration(projectId: string, kind: Kind) {
-  const [i] = await sql<Integration[]>`select * from integrations where project_id = ${projectId} and kind = ${kind}`;
-  if (!i) throw httpError(400, `${kind} is not connected for this project (Integrations)`);
+/** A source by name or id. */
+export async function getSource(projectId: string, ref: string): Promise<Source> {
+  const isId = /^[0-9a-f-]{36}$/.test(ref);
+  const [i] = await sql<Integration[]>`select * from integrations where project_id = ${projectId} and ${isId ? sql`id = ${ref}` : sql`name = ${ref}`}`;
+  if (!i) throw httpError(400, `No source "${ref}" in this project (Sources)`);
   return { ...i, token: decrypt(i.secret_enc) };
+}
+
+/** The source of a kind: the named one, else the only one of that kind. */
+export async function getIntegration(projectId: string, kind: Kind, name?: string): Promise<Source> {
+  if (name) return getSource(projectId, name);
+  const rows = await sql<Integration[]>`select * from integrations where project_id = ${projectId} and kind = ${kind} order by created_at`;
+  if (!rows.length) throw httpError(400, `${kind} is not connected for this project (Sources)`);
+  if (rows.length > 1) throw httpError(400, `Several ${kind} sources (${rows.map((r) => r.name).join(', ')}): say which one`);
+  return { ...rows[0], token: decrypt(rows[0].secret_enc) };
+}
+
+export async function listSources(projectId: string) {
+  return sql<Pick<Integration, 'id' | 'kind' | 'name' | 'purposes' | 'notes' | 'config'>[]>`
+    select id, kind, name, purposes, notes, config from integrations where project_id = ${projectId} order by kind, name`;
+}
+
+/** One line per source, for agents and harnesses. */
+export function describeSource(s: { kind: Kind; name: string; purposes: string[]; notes: string; config: Record<string, string> }) {
+  const where = s.kind === 'github' ? `GitHub ${s.config.owner}/${s.config.repo}` : s.kind === 'bitbucket' ? `Bitbucket ${s.config.workspace}/${s.config.repo_slug}`
+    : s.kind === 'jira' ? `Jira project ${s.config.project_key}` : `Confluence${s.config.space_key ? ` space ${s.config.space_key}` : ''}`;
+  return `${s.name}: ${where} (${s.purposes.join(', ')})${s.notes ? ` - ${s.notes}` : ''}`;
 }
 
 async function call(url: string, init: RequestInit & { accept?: string } = {}) {
@@ -58,6 +86,21 @@ export const github = {
     return { external_id: String(r.number), url: r.html_url, title: r.title, state: r.state };
   },
   diff: (i: Integration & { token?: string }, n: string) => gh(i).get(`/repos/${gh(i).repo}/pulls/${n}`, 'application/vnd.github.diff') as Promise<string>,
+  async readFile(i: Source, path: string): Promise<Remote> {
+    const clean = path.replace(/^\/+/, '');
+    const ref = i.config.base_branch ? `?ref=${encodeURIComponent(i.config.base_branch)}` : '';
+    const content = await gh(i).get(`/repos/${gh(i).repo}/contents/${clean.split('/').map(encodeURIComponent).join('/')}${ref}`, 'application/vnd.github.raw') as string;
+    return { external_id: clean, url: `https://github.com/${gh(i).repo}/blob/${i.config.base_branch || 'HEAD'}/${clean}`, title: clean, state: '', content };
+  },
+  async tree(i: Source): Promise<string[]> {
+    const info = await gh(i).get(`/repos/${gh(i).repo}`);
+    const t = await gh(i).get(`/repos/${gh(i).repo}/git/trees/${i.config.base_branch || info.default_branch}?recursive=1`);
+    return (t.tree as { path: string; type: string }[]).filter((x) => x.type === 'blob').map((x) => x.path);
+  },
+  async search(i: Source, q: string): Promise<Remote[]> {
+    const r = await gh(i).get(`/search/code?per_page=10&q=${encodeURIComponent(`${q} repo:${gh(i).repo}`)}`);
+    return (r.items as { path: string; html_url: string }[]).map((x) => ({ external_id: x.path, url: x.html_url, title: x.path, state: '' }));
+  },
   /** Commit a set of files on a new branch and open a pull request (git data API, one commit). */
   async openPR(i: Integration & { token?: string }, files: Record<string, string>, opts: { branch: string; title: string; body: string }) {
     const api = gh(i);
@@ -118,8 +161,75 @@ export const jiraApi = {
     return { external_id: r.key, url: `${jira(i).base}/browse/${r.key}`, title, state: 'To Do' };
   },
   async getIssue(i: Integration & { token?: string }, key: string): Promise<Remote> {
-    const r = await jira(i).get(`/rest/api/3/issue/${key}?fields=summary,status`);
-    return { external_id: r.key, url: `${jira(i).base}/browse/${r.key}`, title: r.fields.summary, state: r.fields.status?.name ?? '' };
+    const r = await jira(i).get(`/rest/api/3/issue/${key}?fields=summary,status,description`);
+    const text = adfText(r.fields.description).trim();
+    return { external_id: r.key, url: `${jira(i).base}/browse/${r.key}`, title: r.fields.summary, state: r.fields.status?.name ?? '', content: `# ${r.key}: ${r.fields.summary}\n\nStatus: ${r.fields.status?.name ?? '?'}\n\n${text}\n` };
+  },
+  async search(i: Source, q: string): Promise<Remote[]> {
+    const jql = `project = "${i.config.project_key}" AND text ~ "${q.replace(/"/g, '')}" ORDER BY updated DESC`;
+    const r = await jira(i).get(`/rest/api/3/search/jql?maxResults=10&fields=summary,status&jql=${encodeURIComponent(jql)}`);
+    return (r.issues as { key: string; fields: { summary: string; status?: { name: string } } }[]).map((x) => ({ external_id: x.key, url: `${jira(i).base}/browse/${x.key}`, title: x.fields.summary, state: x.fields.status?.name ?? '' }));
+  },
+};
+
+/** Plain text from Atlassian Document Format. */
+export function adfText(node: unknown): string {
+  if (!node || typeof node !== 'object') return '';
+  const n = node as { type?: string; text?: string; content?: unknown[] };
+  if (n.type === 'text') return n.text ?? '';
+  const inner = (n.content ?? []).map(adfText).join('');
+  return ['paragraph', 'heading', 'listItem', 'codeBlock', 'blockquote'].includes(n.type ?? '') ? inner + '\n\n' : inner;
+}
+
+// ---------- Confluence (Cloud REST; Data Center works with a personal access token and no email) ----------
+const conf = (i: Source) => {
+  const base = i.config.base_url.replace(/\/+$/, '').replace(/\/wiki$/, '');
+  const headers = { authorization: i.config.email ? 'Basic ' + Buffer.from(`${i.config.email}:${i.token}`).toString('base64') : `Bearer ${i.token}` };
+  return { base, get: (p: string) => call(`${base}/wiki${p}`, { headers }) };
+};
+
+const turndown = new TurndownService({ headingStyle: 'atx', codeBlockStyle: 'fenced', bulletListMarker: '-' });
+turndown.use(gfm);
+
+/** Confluence storage format (XHTML with ac:/ri: macros) to markdown. */
+export function confluenceToMarkdown(storage: string) {
+  const html = storage
+    .replace(/<ac:structured-macro[^>]*ac:name="code"[^>]*>[\s\S]*?<ac:plain-text-body><!\[CDATA\[([\s\S]*?)\]\]><\/ac:plain-text-body>[\s\S]*?<\/ac:structured-macro>/g,
+      (_, code: string) => `<pre><code>${code.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</code></pre>`)
+    .replace(/<ac:structured-macro[^>]*ac:name="(info|note|tip|warning)"[^>]*>([\s\S]*?)<\/ac:structured-macro>/g, (_, kind: string, body: string) => `<blockquote><p><strong>${kind}:</strong></p>${body}</blockquote>`)
+    .replace(/<ac:task-status>complete<\/ac:task-status>/g, '<input type="checkbox" checked>')
+    .replace(/<ac:task-status>incomplete<\/ac:task-status>/g, '<input type="checkbox">')
+    .replace(/<ac:task-id>[^<]*<\/ac:task-id>/g, '')
+    .replace(/<ac:task>/g, '<li>').replace(/<\/ac:task>/g, '</li>').replace(/<ac:task-list>/g, '<ul>').replace(/<\/ac:task-list>/g, '</ul>')
+    .replace(/<ri:page[^>]*ri:content-title="([^"]*)"[^>]*\/>/g, '$1')
+    .replace(/<\/?(ac|ri):[^>]*>/g, '');
+  return turndown.turndown(html).replace(/\n{3,}/g, '\n\n').trim() + '\n';
+}
+
+export const confluence = {
+  async test(i: Source) {
+    if (i.config.space_key) {
+      const s = await conf(i).get(`/rest/api/space/${encodeURIComponent(i.config.space_key)}`);
+      return `Connected to the ${s.name} space`;
+    }
+    const me = await conf(i).get('/rest/api/user/current');
+    return `Connected as ${me.displayName ?? me.username}`;
+  },
+  /** A page by id or URL (…/pages/12345/…, ?pageId=12345). */
+  async getPage(i: Source, ref: string): Promise<Remote> {
+    const id = ref.match(/pages\/(\d+)/)?.[1] ?? ref.match(/pageId=(\d+)/)?.[1] ?? ref.trim();
+    if (!/^\d+$/.test(id)) throw httpError(400, 'Give a Confluence page id or a page URL');
+    const p = await conf(i).get(`/rest/api/content/${id}?expand=body.storage,version,space`);
+    return {
+      external_id: String(p.id), url: `${conf(i).base}/wiki${p._links?.webui ?? `/pages/viewpage.action?pageId=${p.id}`}`, title: p.title,
+      state: `v${p.version?.number ?? '?'}`, meta: { version: p.version?.number, space: p.space?.key },
+      content: `# ${p.title}\n\n${confluenceToMarkdown(p.body?.storage?.value ?? '')}`,
+    };
+  },
+  async search(i: Source, q: string): Promise<Remote[]> {
+    const cql = `type=page AND (title ~ "${q.replace(/"/g, '')}" OR text ~ "${q.replace(/"/g, '')}")${i.config.space_key ? ` AND space="${i.config.space_key}"` : ''}`;
+    const r = await conf(i).get(`/rest/api/content/search?limit=10&cql=${encodeURIComponent(cql)}`);
+    return (r.results as { id: string; title: string; _links: { webui: string } }[]).map((p) => ({ external_id: p.id, url: `${conf(i).base}/wiki${p._links.webui}`, title: p.title, state: '' }));
   },
 };
 
@@ -153,7 +263,32 @@ export const bitbucket = {
     return { external_id: String(p.id), url: p.links.html.href, title: p.title, state: p.state };
   },
   diff: (i: Integration & { token?: string }, id: string) => bb(i).get(`/pullrequests/${id}/diff`, 'text/plain') as Promise<string>,
+  async readFile(i: Source, path: string): Promise<Remote> {
+    const clean = path.replace(/^\/+/, '');
+    const branch = i.config.base_branch || (await bb(i).get('')).mainbranch?.name || 'main';
+    const content = await bb(i).get(`/src/${encodeURIComponent(branch)}/${clean}`, 'text/plain') as string;
+    return { external_id: clean, url: `https://bitbucket.org/${i.config.workspace}/${i.config.repo_slug}/src/${branch}/${clean}`, title: clean, state: '', content };
+  },
 };
+
+/** Fetch a reference (page, file, issue) from a source, with its content. */
+export async function fetchReference(s: Source, ref: string): Promise<{ kind: string; remote: Remote }> {
+  if (s.kind === 'confluence') return { kind: 'confluence_page', remote: await confluence.getPage(s, ref) };
+  if (s.kind === 'jira') return { kind: 'jira_issue', remote: await jiraApi.getIssue(s, ref.match(/([A-Z][A-Z0-9]+-\d+)/)?.[1] ?? ref) };
+  if (s.kind === 'github') return { kind: 'repo_file', remote: await github.readFile(s, ref.replace(/^https:\/\/github\.com\/[^/]+\/[^/]+\/blob\/[^/]+\//, '')) };
+  return { kind: 'repo_file', remote: await bitbucket.readFile(s, ref.replace(/^https:\/\/bitbucket\.org\/[^/]+\/[^/]+\/src\/[^/]+\//, '')) };
+}
+
+export async function searchSource(s: Source, q: string): Promise<Remote[]> {
+  if (s.kind === 'confluence') return confluence.search(s, q);
+  if (s.kind === 'jira') return jiraApi.search(s, q);
+  if (s.kind === 'github') return github.search(s, q);
+  throw httpError(400, 'Search is not available for Bitbucket sources; read files by path');
+}
+
+export async function testSource(s: Source) {
+  return s.kind === 'github' ? github.test(s) : s.kind === 'jira' ? jiraApi.test(s) : s.kind === 'bitbucket' ? bitbucket.test(s) : confluence.test(s);
+}
 
 const MAX_DIFF = 150_000;
 
@@ -161,7 +296,7 @@ const MAX_DIFF = 150_000;
 export async function prDiffForWorkItem(w: WorkItem): Promise<{ name: string; diff: string } | undefined> {
   const [link] = await sql`select * from external_links where work_item_id = ${w.id} and kind in ('github_pr','bitbucket_pr') order by updated_at desc limit 1`;
   if (!link) return undefined;
-  const i = await getIntegration(w.project_id, link.kind === 'github_pr' ? 'github' : 'bitbucket');
+  const i = link.source_id ? await getSource(w.project_id, link.source_id) : await getIntegration(w.project_id, link.kind === 'github_pr' ? 'github' : 'bitbucket');
   let diff = link.kind === 'github_pr' ? await github.diff(i, link.external_id) : await bitbucket.diff(i, link.external_id);
   if (diff.length > MAX_DIFF) diff = diff.slice(0, MAX_DIFF) + `\n\n[diff truncated at ${MAX_DIFF} characters of ${diff.length}; review the rest on ${link.url}]`;
   return { name: `pr-${link.external_id}.diff`, diff };
