@@ -239,22 +239,7 @@ export function workRoutes(app: FastifyInstance) {
   app.get('/api/inbox', async (req) => {
     const user = req.user;
     if (!user) throw httpError(401, 'Sign in first');
-    const memberships = await sql`select m.project_id, m.roles, p.key, p.name from project_members m join projects p on p.id = m.project_id where m.user_id = ${user.id}`;
-    const gates = [];
-    for (const m of memberships) {
-      const rows = await sql`
-        select g.step_id, g.gate_key, g.status, w.id as work_item_id, w.number, w.title, w.flow_key, w.stage
-        from gates g join work_items w on w.id = g.work_item_id join work_item_steps s on s.work_item_id = w.id and s.step_id = g.step_id
-        where w.project_id = ${m.project_id} and w.status = 'active' and g.status <> 'approved' and s.status = 'active'`;
-      for (const r of rows) {
-        const flow = await getFlow(m.project_id, r.flow_key);
-        const step = flow.steps.find((s) => s.id === r.step_id);
-        const roles = [...(step?.gate?.signers ?? []), ...(step?.gate?.optionalSigners ?? [])].filter((x) => (m.roles as string[]).includes(x));
-        if (!roles.length) continue;
-        const [signed] = await sql`select 1 from gate_signoffs s join gates g on g.id = s.gate_id where g.work_item_id = ${r.work_item_id} and g.step_id = ${r.step_id} and s.user_id = ${user.id}`;
-        if (!signed) gates.push({ ...r, project_key: m.key, project_name: m.name, title_step: step?.title, my_roles: roles });
-      }
-    }
+    const gates = await gatesWaitingFor(user.id);
     const assigned = await sql`
       select w.id, w.number, w.title, w.stage, p.key as project_key from work_items w join projects p on p.id = w.project_id
       where w.assignee_id = ${user.id} and w.status = 'active' order by w.updated_at desc limit 50`;
@@ -264,4 +249,56 @@ export function workRoutes(app: FastifyInstance) {
       where r.created_by = ${user.id} order by r.created_at desc limit 10`;
     return { gates, assigned, runs: myRuns };
   });
+
+  // Workspace sidebar: every open work item I am involved in (created, assigned, wrote in its thread, or a gate waits for my role).
+  app.get('/api/my-work', async (req) => {
+    const user = req.user;
+    if (!user) throw httpError(401, 'Sign in first');
+    const all = (req.query as { status?: string }).status === 'all';
+    const gates = await gatesWaitingFor(user.id);
+    const gateItems = [...new Set(gates.map((g) => g.work_item_id))];
+    const rows = await sql`
+      select w.id, w.number, w.title, w.level, w.stage, w.status, w.flow_key, w.parent_id, w.updated_at,
+        p.id as project_id, p.key as project_key, p.name as project_name,
+        coalesce(w.assignee_id = ${user.id}, false) as assigned,
+        coalesce(w.created_by = ${user.id}, false) as created,
+        exists (select 1 from messages m where m.work_item_id = w.id and m.user_id = ${user.id}) as in_thread,
+        (select json_build_object('body', left(m.body, 200), 'author', coalesce(u.name, m.agent), 'agent', m.user_id is null, 'at', m.created_at)
+           from messages m left join users u on u.id = m.user_id where m.work_item_id = w.id order by m.created_at desc limit 1) as last_message
+      from work_items w
+      join projects p on p.id = w.project_id
+      join project_members pm on pm.project_id = w.project_id and pm.user_id = ${user.id}
+      where ${all ? sql`w.status <> 'dropped'` : sql`w.status = 'active'`}
+        and (w.assignee_id = ${user.id} or w.created_by = ${user.id} or w.id = any(${gateItems}::uuid[])
+          or exists (select 1 from messages m where m.work_item_id = w.id and m.user_id = ${user.id}))
+      order by greatest(w.updated_at, (select max(m.created_at) from messages m where m.work_item_id = w.id)) desc
+      limit 300`;
+    const out = rows.map((r) => {
+      const at = r.last_message ? new Date(r.last_message.at) : new Date(0);
+      const last = new Date(Math.max(at.getTime(), new Date(r.updated_at).getTime()));
+      return { ...r, needs_me: gates.filter((g) => g.work_item_id === r.id).map((g) => ({ step_id: g.step_id, title: g.title_step, roles: g.my_roles })), last_activity: last.toISOString() };
+    });
+    return out.sort((a, b) => b.last_activity.localeCompare(a.last_activity));
+  });
+}
+
+/** Gates on active steps that one of my roles signs and I have not signed yet, across my projects. */
+async function gatesWaitingFor(userId: string) {
+  const memberships = await sql`select m.project_id, m.roles, p.key, p.name from project_members m join projects p on p.id = m.project_id where m.user_id = ${userId}`;
+  const gates: (Record<string, unknown> & { work_item_id: string; step_id: string; title_step?: string; my_roles: string[] })[] = [];
+  for (const m of memberships) {
+    const rows = await sql`
+      select g.step_id, g.gate_key, g.status, w.id as work_item_id, w.number, w.title, w.flow_key, w.stage
+      from gates g join work_items w on w.id = g.work_item_id join work_item_steps s on s.work_item_id = w.id and s.step_id = g.step_id
+      where w.project_id = ${m.project_id} and w.status = 'active' and g.status <> 'approved' and s.status = 'active'`;
+    for (const r of rows) {
+      const flow = await getFlow(m.project_id, r.flow_key);
+      const step = flow.steps.find((s) => s.id === r.step_id);
+      const roles = [...(step?.gate?.signers ?? []), ...(step?.gate?.optionalSigners ?? [])].filter((x) => (m.roles as string[]).includes(x));
+      if (!roles.length) continue;
+      const [signed] = await sql`select 1 from gate_signoffs s join gates g on g.id = s.gate_id where g.work_item_id = ${r.work_item_id} and g.step_id = ${r.step_id} and s.user_id = ${userId}`;
+      if (!signed) gates.push({ ...r, work_item_id: r.work_item_id, step_id: r.step_id, project_key: m.key, project_name: m.name, title_step: step?.title, my_roles: roles });
+    }
+  }
+  return gates;
 }

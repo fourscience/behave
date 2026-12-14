@@ -22,7 +22,7 @@ export function ReviewsPage() {
     return step ? [{ w, g, step }] : [];
   });
   return (
-    <div className="mx-auto max-w-5xl p-6">
+    <div className="mx-auto max-w-5xl p-4 sm:p-6">
       <PageHeader title="Reviews & gates" subtitle="Humans decide at gates. Goldfish reviewers check in a fresh context first. Different models catch different mistakes." />
       <h2 className="label">Gates open now</h2>
       <div className="card mb-8 divide-y divide-stone-100">

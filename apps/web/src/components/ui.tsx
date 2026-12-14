@@ -65,7 +65,7 @@ export function Modal({ title, onClose, children, wide }: { title: string; onClo
     return () => window.removeEventListener('keydown', k);
   }, [onClose]);
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-stone-900/40 p-4 pt-[8vh]" onMouseDown={onClose}>
+    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-stone-900/40 p-2 pt-4 sm:p-4 sm:pt-[8vh]" onMouseDown={onClose}>
       <div className={`card w-full ${wide ? 'max-w-3xl' : 'max-w-lg'} shadow-xl`} onMouseDown={(e) => e.stopPropagation()} role="dialog" aria-label={title}>
         <div className="flex items-center justify-between border-b border-stone-200 px-4 py-3">
           <h2 className="font-semibold">{title}</h2>
@@ -77,12 +77,35 @@ export function Modal({ title, onClose, children, wide }: { title: string; onClo
   );
 }
 
+/** A panel that slides in from a side on small screens. Escape or a tap outside closes it. */
+export function Drawer({ open, onClose, side = 'left', title, children }: { open: boolean; onClose: () => void; side?: 'left' | 'right'; title: string; children: ReactNode }) {
+  useEffect(() => {
+    if (!open) return;
+    const k = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    window.addEventListener('keydown', k);
+    return () => window.removeEventListener('keydown', k);
+  }, [open, onClose]);
+  if (!open) return null;
+  return (
+    <div className="fixed inset-0 z-40 flex bg-stone-900/40" onMouseDown={onClose}>
+      <div role="dialog" aria-label={title} onMouseDown={(e) => e.stopPropagation()}
+        className={`flex h-full w-[85vw] max-w-sm flex-col bg-white shadow-xl ${side === 'right' ? 'ml-auto' : ''}`}>
+        <div className="flex items-center justify-between border-b border-stone-200 px-3 py-2">
+          <h2 className="text-sm font-semibold">{title}</h2>
+          <button className="btn btn-ghost p-1.5" onClick={onClose} aria-label="Close"><X size={16} /></button>
+        </div>
+        <div className="min-h-0 flex-1 overflow-y-auto">{children}</div>
+      </div>
+    </div>
+  );
+}
+
 export function Tabs<T extends string>({ tabs, value, onChange }: { tabs: { id: T; label: ReactNode }[]; value: T; onChange: (t: T) => void }) {
   return (
-    <div className="flex gap-1 border-b border-stone-200" role="tablist">
+    <div className="no-scrollbar flex gap-1 overflow-x-auto border-b border-stone-200" role="tablist">
       {tabs.map((t) => (
         <button key={t.id} role="tab" aria-selected={value === t.id} onClick={() => onChange(t.id)}
-          className={`-mb-px border-b-2 px-3 py-2 text-sm font-medium ${value === t.id ? 'border-stone-900 text-stone-900' : 'border-transparent text-stone-500 hover:text-stone-800'}`}>
+          className={`-mb-px shrink-0 whitespace-nowrap border-b-2 px-3 py-2 text-sm font-medium ${value === t.id ? 'border-stone-900 text-stone-900' : 'border-transparent text-stone-500 hover:text-stone-800'}`}>
           {t.label}
         </button>
       ))}

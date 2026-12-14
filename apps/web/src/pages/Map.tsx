@@ -26,7 +26,7 @@ export function MapPage() {
   if (items.isLoading) return <div className="p-6"><Spinner /></div>;
 
   return (
-    <div className="mx-auto max-w-6xl p-6">
+    <div className="mx-auto max-w-6xl p-4 sm:p-6">
       <PageHeader title="Map"
         subtitle="Horizon › Arc › Day › Slice › Spark. Read it top-down to see where a goal stands, bottom-up to see why each piece of work exists."
         actions={canEdit && <button className="btn btn-primary" onClick={() => setAdding({ level: 'horizon' })}><Plus size={14} />New horizon</button>} />
@@ -87,7 +87,7 @@ function Row({ n, indent, visible, projectKey, onAdd }: { n: Node; indent: numbe
           <span className="mr-1.5 font-mono text-[11px] text-stone-400">{projectKey}-{n.number}</span>{n.title}
         </Link>
         {n.status === 'done' ? <span className="chip bg-emerald-100 text-emerald-800">done</span> : <StageBadge stage={n.stage} />}
-        <span className="w-36 text-right">{n.kids.length > 0 && <RollupBar {...r} />}</span>
+        <span className="hidden w-36 text-right sm:inline">{n.kids.length > 0 && <RollupBar {...r} />}</span>
         <span className="w-5">{n.assignee_name && <Avatar name={n.assignee_name} size={18} />}</span>
         {onAdd && n.level !== 'spark' && (
           <button className="btn btn-ghost invisible p-1 text-xs group-hover:visible" title={`Add a ${LEVEL_STYLE[next].label.toLowerCase()}`} onClick={() => onAdd({ parentId: n.id, level: next })}><Plus size={13} /></button>

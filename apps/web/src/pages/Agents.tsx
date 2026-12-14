@@ -13,7 +13,7 @@ export function AgentsPage() {
   const agents = useLibrary('agent');
   const runs = useQuery({ queryKey: ['runs', key, 'all'], queryFn: () => api<Run[]>(`/api/projects/${key}/runs`) });
   return (
-    <div className="mx-auto max-w-5xl p-6">
+    <div className="mx-auto max-w-5xl p-4 sm:p-6">
       <PageHeader title="Agents" subtitle="An agent is a context boundary, not a persona. Five boundaries: who sees what, who may write, which model tier." />
       <div className="mb-8 grid gap-3 md:grid-cols-5">
         {agents.data?.map((a) => (

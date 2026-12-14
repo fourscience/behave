@@ -6,6 +6,7 @@ import { AuthPage, InvitePage } from './pages/Auth.tsx';
 import { HomePage } from './pages/Home.tsx';
 import { ProjectLayout } from './pages/ProjectLayout.tsx';
 import { ProfilePage } from './pages/Profile.tsx';
+import { WorkspacePage } from './pages/Workspace.tsx';
 import { Spinner } from './components/ui.tsx';
 
 export function App() {
@@ -27,6 +28,8 @@ export function App() {
         <>
           <Route path="/" element={<HomePage />} />
           <Route path="/profile" element={<ProfilePage />} />
+          <Route path="/workspace" element={<WorkspacePage />} />
+          <Route path="/workspace/:key/:num" element={<WorkspacePage />} />
           <Route path="/p/:key/*" element={<ProjectLayout />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </>

@@ -53,7 +53,7 @@ export function IntegrationsPage() {
   const attach = useMutation({ mutationFn: (b: object) => api(`/api/projects/${key}/links`, { body: b }), onSuccess: inv });
   const byName = new Map(sources.map((s) => [s.id, s.name]));
   return (
-    <div className="mx-auto max-w-5xl space-y-6 p-6">
+    <div className="mx-auto max-w-5xl space-y-6 p-4 sm:p-6">
       <PageHeader title="Sources" subtitle="Every repository, Jira project and Confluence space this project works with. Connect as many as you have (backend, frontend, mobile, specs…). Agents read the context sources; work happens in the work sources." />
 
       {isAdmin && <RepoSetup />}

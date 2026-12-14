@@ -33,7 +33,7 @@ export function MembersPage() {
   const roles = project.data?.roles ?? [];
   const label = (r: Role) => roleDef(roles, r).label;
   return (
-    <div className="mx-auto max-w-5xl p-6">
+    <div className="mx-auto max-w-5xl p-4 sm:p-6">
       <PageHeader title="People & roles" subtitle="Access decides what you may change. Roles decide which gates you sign and which steps wait for you. One person can wear several hats, and each project defines its own roles." />
       <div className="card overflow-x-auto">
         <table className="w-full text-sm">
@@ -66,7 +66,7 @@ export function MembersPage() {
         <div className="card mt-6 space-y-3 p-4">
           <h2 className="flex items-center gap-2 font-semibold"><Link2 size={16} />Invite</h2>
           <div className="flex flex-wrap items-center gap-3">
-            <input className="input w-64" placeholder="email (optional, for your records)" value={invite.email} onChange={(e) => setInvite({ ...invite, email: e.target.value })} />
+            <input className="input w-full sm:w-64" placeholder="email (optional, for your records)" value={invite.email} onChange={(e) => setInvite({ ...invite, email: e.target.value })} />
             <select className="input w-auto" value={invite.access} onChange={(e) => setInvite({ ...invite, access: e.target.value as Access })}><option value="editor">editor</option><option value="viewer">viewer</option><option value="admin">admin</option></select>
             {roles.map(({ key: r }) => <label key={r} className="flex items-center gap-1 text-sm"><input type="checkbox" checked={invite.roles.includes(r)} onChange={(e) => setInvite({ ...invite, roles: e.target.checked ? [...invite.roles, r] : invite.roles.filter((x) => x !== r) })} />{label(r)}</label>)}
             <button className="btn btn-primary" onClick={() => createInvite.mutate()}>Create invite link</button>
@@ -120,7 +120,7 @@ function RolesEditor({ projectKey, isAdmin }: { projectKey: string; isAdmin: boo
                   <>
                     <div className="flex flex-wrap gap-2">
                       <input className="input w-24 py-1" aria-label={`${r.key} label`} defaultValue={r.label} onBlur={(e) => e.target.value !== r.label && save.mutate({ key: r.key, label: e.target.value })} />
-                      <input className="input w-56 py-1" aria-label={`${r.key} name`} defaultValue={r.name} onBlur={(e) => e.target.value !== r.name && save.mutate({ key: r.key, name: e.target.value })} />
+                      <input className="input w-full py-1 sm:w-56" aria-label={`${r.key} name`} defaultValue={r.name} onBlur={(e) => e.target.value !== r.name && save.mutate({ key: r.key, name: e.target.value })} />
                       <ColorPick value={r.color} onChange={(color) => save.mutate({ key: r.key, color })} />
                     </div>
                     <input className="input py-1 text-xs" aria-label={`${r.key} description`} placeholder="What this role does here (agents and the role card show it)" defaultValue={r.description} onBlur={(e) => e.target.value !== r.description && save.mutate({ key: r.key, description: e.target.value })} />

@@ -30,12 +30,12 @@ export function LibraryPage() {
   const [creating, setCreating] = useState('');
   return (
     <div className="flex h-full flex-col">
-      <div className="bg-white px-6 pt-5">
+      <div className="bg-white px-4 pt-4 sm:px-6 sm:pt-5">
         <PageHeader title="Library" subtitle="Skills, agents, flows, role cards and house rules. Built-ins come from the toolkit; customize any of them for this project, then export them to your repo for Claude Code and Copilot." />
         <Tabs<T> value={type} onChange={(t) => setParams({ type: t })} tabs={[{ id: 'skill', label: 'Skills' }, { id: 'agent', label: 'Agents' }, { id: 'flow', label: 'Flows' }, { id: 'role', label: 'Roles' }, { id: 'prompt', label: 'House rules & prompts' }]} />
       </div>
-      <div className="flex min-h-0 flex-1">
-        <div className="w-64 shrink-0 overflow-auto border-r border-stone-200 bg-white p-2">
+      <div className="flex min-h-0 flex-1 flex-col md:flex-row">
+        <div className="max-h-40 w-full shrink-0 overflow-auto border-b border-stone-200 bg-white p-2 md:max-h-none md:w-64 md:border-b-0 md:border-r">
           {lib.data?.map((i) => (
             <button key={i.name} onClick={() => setParams({ type, name: i.name })} className={`mb-0.5 block w-full rounded px-2 py-1.5 text-left ${i.name === name ? 'bg-stone-900 text-white' : 'hover:bg-stone-100'}`}>
               <div className="flex items-center gap-1 font-mono text-xs">{i.name}{!i.builtin && <span className="ml-auto rounded bg-amber-200 px-1 text-[10px] text-amber-900">custom</span>}</div>

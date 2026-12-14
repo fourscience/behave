@@ -90,6 +90,7 @@ class Realtime {
       case 'work_item.updated':
         inv(['items']);
         inv(['inbox']);
+        inv(['my-work']);
         if (e.id) inv(['item', e.id]);
         return;
       case 'artifact.created':
@@ -104,6 +105,7 @@ class Realtime {
         return;
       case 'message.created':
         inv(['messages', e.workItemId]);
+        inv(['my-work']);
         return;
       case 'comment.created':
         inv(['comments', e.id]);
