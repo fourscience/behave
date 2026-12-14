@@ -22,7 +22,7 @@ export function ProfilePage() {
         <PageHeader title={me.data?.user?.name} subtitle={me.data?.user?.email + (me.data?.user?.is_admin ? ' · instance admin' : '')} />
         <section className="card p-5">
           <h2 className="mb-1 flex items-center gap-2 font-semibold"><KeyRound size={16} />API tokens for harnesses</h2>
-          <p className="mb-4 text-sm text-stone-600">Claude Code, GitHub Copilot, Codex or CI connect to Behave over MCP with a personal token. They act as you, with your project permissions. Agents can read tickets and write artifacts, but cannot decide gates.</p>
+          <p className="mb-4 text-sm text-stone-600">Claude Code, GitHub Copilot, Codex or CI connect to Helion over MCP with a personal token. They act as you, with your project permissions. Agents can read tickets and write artifacts, but cannot decide gates.</p>
           <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); create.mutate(); }}>
             <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Token name" />
             <button className="btn btn-primary shrink-0">Create token</button>
@@ -33,9 +33,9 @@ export function ProfilePage() {
               <p className="font-medium">Copy it now: it will not be shown again.</p>
               <code className="block break-all rounded bg-white p-2 text-xs">{fresh}</code>
               <p className="font-medium">Claude Code</p>
-              <CopyBlock text={`claude mcp add --transport http behave ${url} --header "Authorization: Bearer ${fresh}"`} />
+              <CopyBlock text={`claude mcp add --transport http helion ${url} --header "Authorization: Bearer ${fresh}"`} />
               <p className="font-medium">VS Code / Copilot (.vscode/mcp.json)</p>
-              <CopyBlock text={JSON.stringify({ servers: { behave: { type: 'http', url, headers: { Authorization: `Bearer ${fresh}` } } } }, null, 2)} />
+              <CopyBlock text={JSON.stringify({ servers: { helion: { type: 'http', url, headers: { Authorization: `Bearer ${fresh}` } } } }, null, 2)} />
             </div>
           )}
           <ul className="mt-4 divide-y divide-stone-100 text-sm">

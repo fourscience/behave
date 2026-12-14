@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 232 64" role="img" aria-label="Helion">
+  <defs>
+    <linearGradient id="helion-sun-dark" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fbbf24"/>
+      <stop offset="1" stop-color="#f97316"/>
+    </linearGradient>
+  </defs>
+  <rect x="8" y="8" width="13" height="48" rx="6.5" fill="#fafaf9"/>
+  <rect x="43" y="8" width="13" height="48" rx="6.5" fill="#fafaf9"/>
+  <circle cx="32" cy="32" r="8" fill="url(#helion-sun-dark)"/>
+  <text x="72" y="45" fill="#fafaf9" font-family="Inter, 'SF Pro Display', 'Segoe UI', system-ui, sans-serif" font-size="38" font-weight="600" letter-spacing="-1.2">helion</text>
+</svg>

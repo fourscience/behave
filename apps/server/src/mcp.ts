@@ -1,7 +1,7 @@
 // MCP endpoint (Streamable HTTP, stateless) so harnesses - Claude Code, GitHub
 // Copilot, Codex, Cursor - can pull tickets and push artifacts and reviews back.
 // Auth: a personal API token (Profile > API tokens) as a Bearer header.
-//   claude mcp add --transport http behave http://localhost:8787/mcp --header "Authorization: Bearer bhv_..."
+//   claude mcp add --transport http helion http://localhost:8787/mcp --header "Authorization: Bearer hln_..."
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
@@ -22,7 +22,7 @@ const json = (v: unknown) => text(JSON.stringify(v, null, 2));
 
 async function itemByRef(user: User, ref: string) {
   const m = ref.match(/^([A-Za-z][A-Za-z0-9]*)-(\d+)$/);
-  if (!m) throw new Error('Use a work item key like BEH-12');
+  if (!m) throw new Error('Use a work item key like HEL-12');
   const [w] = await sql`select w.* from work_items w join projects p on p.id = w.project_id where p.key = ${m[1].toUpperCase()} and w.number = ${Number(m[2])}`;
   if (!w) throw new Error(`${ref} not found`);
   const mem = await membership(w.project_id, user.id);
@@ -31,14 +31,14 @@ async function itemByRef(user: User, ref: string) {
 }
 
 function buildServer(user: User) {
-  const server = new McpServer({ name: 'behave', version: '0.1.0' });
+  const server = new McpServer({ name: 'helion', version: '0.1.0' });
 
-  server.registerTool('list_projects', { description: 'List the Behave projects you belong to.', inputSchema: {} }, async () =>
+  server.registerTool('list_projects', { description: 'List the Helion projects you belong to.', inputSchema: {} }, async () =>
     json(await sql`select p.key, p.name, m.access, m.roles from projects p join project_members m on m.project_id = p.id and m.user_id = ${user.id} order by p.key`));
 
   server.registerTool('list_work_items', {
     description: 'List active work items of a project with their level (horizon > arc > day > slice > spark), parent, flow, stage and current step. Use to find a ticket to build or review.',
-    inputSchema: { project: z.string().describe('Project key, e.g. BEH'), stage: z.string().optional(), level: z.enum(['horizon', 'arc', 'day', 'slice', 'spark']).optional() },
+    inputSchema: { project: z.string().describe('Project key, e.g. HEL'), stage: z.string().optional(), level: z.enum(['horizon', 'arc', 'day', 'slice', 'spark']).optional() },
   }, async ({ project, stage, level }) => {
     const rows = await sql`
       select p.key || '-' || w.number as key, w.level, w.title, w.flow_key, w.tier, w.stage,
@@ -51,7 +51,7 @@ function buildServer(user: User) {
 
   server.registerTool('get_work_item', {
     description: 'Get a work item: its flow steps with status, and the full text of its artifacts (ticket, spec, examples, reviews...). Start here before building a slice.',
-    inputSchema: { key: z.string().describe('e.g. BEH-12') },
+    inputSchema: { key: z.string().describe('e.g. HEL-12') },
   }, async ({ key }) => {
     const { w } = await itemByRef(user, key);
     const flow = await getFlow(w.project_id, w.flow_key);
@@ -86,7 +86,7 @@ function buildServer(user: User) {
 
   server.registerTool('list_sources', {
     description: 'List the repositories, Jira projects and Confluence spaces connected to a project, with their names and purposes (context = read it, work = code or tickets change there, tracker = work items are pushed there).',
-    inputSchema: { project: z.string().describe('Project key, e.g. BEH') },
+    inputSchema: { project: z.string().describe('Project key, e.g. HEL') },
   }, async ({ project }) => text((await listSources(await projectFor(project))).map((s) => `- ${describeSource(s as never)}`).join('\n') || 'No sources connected.'));
 
   server.registerTool('read_source', {
@@ -103,7 +103,7 @@ function buildServer(user: User) {
   }, async ({ project, source, query }) => json(await searchSource(await getSource(await projectFor(project), source), query)));
 
   server.registerTool('get_skill', {
-    description: 'Get the full SKILL.md of a Behave skill (project customizations included), e.g. tdd-cycle, goldfish-review, debug-systematically.',
+    description: 'Get the full SKILL.md of a Helion skill (project customizations included), e.g. tdd-cycle, goldfish-review, debug-systematically.',
     inputSchema: { project: z.string(), name: z.string() },
   }, async ({ project, name }) => {
     const [p] = await sql`select p.id from projects p join project_members m on m.project_id = p.id and m.user_id = ${user.id} where p.key = ${project.toUpperCase()}`;
@@ -147,7 +147,7 @@ function buildServer(user: User) {
     const s = flow.steps.find((x) => x.id === step);
     if (!s) throw new Error(`Unknown step ${step}`);
     if (s.kind === 'gate') throw new Error(`${s.title} is a human gate. Agents cannot decide it.`);
-    if (s.kind === 'review') throw new Error('Reviews must come from a fresh goldfish run in Behave, not from the author.');
+    if (s.kind === 'review') throw new Error('Reviews must come from a fresh goldfish run in Helion, not from the author.');
     const { setStepStatus } = await import('./workitems.ts');
     await setStepStatus(w as never, s, 'done', user.id, note ?? 'via MCP');
     return text(`${s.title} marked done`);
@@ -158,7 +158,7 @@ function buildServer(user: User) {
 
 export function mcpRoutes(app: FastifyInstance) {
   const handler = async (req: FastifyRequest, reply: import('fastify').FastifyReply) => {
-    if (!req.user || !req.headers.authorization) return reply.code(401).send({ error: 'Use a Behave API token: Authorization: Bearer bhv_...' });
+    if (!req.user || !req.headers.authorization) return reply.code(401).send({ error: 'Use a Helion API token: Authorization: Bearer hln_...' });
     const server = buildServer(req.user);
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
     reply.hijack();

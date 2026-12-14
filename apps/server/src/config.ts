@@ -6,7 +6,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 export const config = {
   port: Number(process.env.PORT ?? 8787),
   host: process.env.HOST ?? '0.0.0.0',
-  databaseUrl: process.env.DATABASE_URL ?? 'postgres://behave@localhost:5433/behave',
+  databaseUrl: process.env.DATABASE_URL ?? 'postgres://helion@localhost:5433/helion',
   // Used to encrypt provider keys and integration tokens at rest. Set it in production.
   appSecret: process.env.APP_SECRET ?? 'dev-only-insecure-secret-change-me',
   publicUrl: process.env.PUBLIC_URL ?? 'http://localhost:5173',

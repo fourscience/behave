@@ -73,7 +73,7 @@ async function ticketBody(w: { id: string; number: number; slug: string; summary
   const docs = await sql`select path, content from artifacts where work_item_id = ${w.id} and path in ('ticket.md','report.md','spec.md','brief.md')`;
   const order = ['ticket.md', 'report.md', 'spec.md', 'brief.md'];
   const main = order.map((p) => docs.find((d) => d.path === p)).find(Boolean);
-  return `${main?.content ?? w.summary}\n\n---\nManaged in Behave: ${link}\nArtifacts: work/${w.number}-${w.slug}/`;
+  return `${main?.content ?? w.summary}\n\n---\nManaged in Helion: ${link}\nArtifacts: work/${w.number}-${w.slug}/`;
 }
 
 async function linkFor(req: FastifyRequest, access?: 'editor') {
@@ -192,7 +192,7 @@ export function integrationRoutes(app: FastifyInstance) {
     return u;
   });
 
-  // Turn a reference into a Behave document (a Confluence spec becomes spec.md, say). Re-import overwrites it with a new version.
+  // Turn a reference into a Helion document (a Confluence spec becomes spec.md, say). Re-import overwrites it with a new version.
   app.post('/api/links/:id/import', async (req) => {
     const { l, user } = await linkFor(req, 'editor');
     if (!l.source_id) throw httpError(400, 'Only references from a source can be imported');
@@ -232,7 +232,7 @@ export function integrationRoutes(app: FastifyInstance) {
       }
       const body = await ticketBody(it as never, `${base}/p/${p.key}/w/${it.number}`);
       const title = `[${p.key}-${it.number}] ${it.title}`;
-      const r = kind === 'github' ? await github.createIssue(i, title, body, ['behave', `flow:${it.flow_key}`])
+      const r = kind === 'github' ? await github.createIssue(i, title, body, ['helion', `flow:${it.flow_key}`])
         : kind === 'jira' ? await jiraApi.createIssue(i, title, body, it.id === w.id ? undefined : parentKey)
         : await bitbucket.createIssue(i, title, body);
       if (it.id === w.id) parentKey = r.external_id;
@@ -272,19 +272,19 @@ export function integrationRoutes(app: FastifyInstance) {
   app.post('/api/projects/:key/export/github', async (req) => {
     const pid = await projectIdFromKey((req.params as { key: string }).key);
     const { user } = await requireProject(req, pid, 'admin');
-    const body = z.object({ branch: z.string().default('behave/sync'), work_items: z.boolean().default(true), source: z.string().optional() }).parse(req.body ?? {});
+    const body = z.object({ branch: z.string().default('helion/sync'), work_items: z.boolean().default(true), source: z.string().optional() }).parse(req.body ?? {});
     const i = await getIntegration(pid, 'github', body.source);
     const files = await exportFiles(pid, { workItems: body.work_items, serverUrl: serverUrl(req) });
     const pr = await github.openPR(i, files, {
       branch: body.branch,
-      title: 'Sync way of working from Behave',
-      body: `Skills, agents (Claude Code + Copilot), flows, AGENTS.md, glossary, ADRs${body.work_items ? ' and work item artifacts' : ''} exported from Behave.\n\n${Object.keys(files).length} files.`,
+      title: 'Sync way of working from Helion',
+      body: `Skills, agents (Claude Code + Copilot), flows, AGENTS.md, glossary, ADRs${body.work_items ? ' and work item artifacts' : ''} exported from Helion.\n\n${Object.keys(files).length} files.`,
     });
     await logActivity({ projectId: pid, userId: user.id, action: 'export.github', summary: `opened a sync PR on ${i.config.owner}/${i.config.repo}` });
     return pr;
   });
 
-  // GitHub webhook: keeps PR/issue state in sync and links PRs that mention "BEH-12" style keys.
+  // GitHub webhook: keeps PR/issue state in sync and links PRs that mention "HEL-12" style keys.
   app.post('/api/hooks/github/:projectId', { config: { rawBody: true } }, async (req, reply) => {
     const pid = (req.params as { projectId: string }).projectId;
     // One webhook URL per project: the repository in the payload says which source it is.

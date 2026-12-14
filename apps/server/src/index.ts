@@ -12,4 +12,4 @@ await startHub();
 for (const { id } of await sql`select id from work_items where status = 'active'`) await recompute(id).catch(() => undefined);
 const app = await buildApp({ logger: true });
 await app.listen({ port: config.port, host: config.host });
-app.log.info(`Behave API on :${config.port} (${n} built-in library items from ${config.toolkitDir})`);
+app.log.info(`Helion API on :${config.port} (${n} built-in library items from ${config.toolkitDir})`);

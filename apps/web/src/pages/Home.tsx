@@ -92,7 +92,7 @@ function CreateProject({ onClose }: { onClose: () => void }) {
     <Modal title="New project" onClose={onClose}>
       <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); create.mutate(); }}>
         <div className="grid grid-cols-3 gap-3">
-          <div><label className="label">Key</label><input className="input font-mono uppercase" placeholder="BEH" required value={f.key} onChange={(e) => setF({ ...f, key: e.target.value.toUpperCase() })} /></div>
+          <div><label className="label">Key</label><input className="input font-mono uppercase" placeholder="HEL" required value={f.key} onChange={(e) => setF({ ...f, key: e.target.value.toUpperCase() })} /></div>
           <div className="col-span-2"><label className="label">Name</label><input className="input" required value={f.name} onChange={(e) => setF({ ...f, name: e.target.value, key: f.key || e.target.value.replace(/[^A-Za-z]/g, '').slice(0, 3).toUpperCase() })} /></div>
         </div>
         <div><label className="label">Description</label><textarea className="input" rows={2} value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} /></div>

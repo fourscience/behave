@@ -173,7 +173,7 @@ export async function startRun(input: StartRun) {
   }
 
   const system = [
-    `You are the ${agent} agent in Behave, a workspace where humans orchestrate, agents work and humans review.`,
+    `You are the ${agent} agent in Helion, a workspace where humans orchestrate, agents work and humans review.`,
     parseFrontmatter(agentItem.content).body,
     skillItem ? `\n# Skill: ${skill}\n${skillBody(skillItem.content)}` : '',
     modes.length ? `\nReview modes for this run: ${modes.join(', ')}. Start the document with "Verdict: <PASS|FAIL|GO|NO-GO>".` : '',

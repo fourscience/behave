@@ -18,7 +18,7 @@ declare module 'fastify' {
 
 export const httpError = (statusCode: number, message: string) => Object.assign(new Error(message), { statusCode });
 
-const COOKIE = 'behave_session';
+const COOKIE = 'helion_session';
 const SESSION_DAYS = 30;
 
 async function createSession(reply: FastifyReply, userId: string) {
@@ -121,7 +121,7 @@ export function authRoutes(app: FastifyInstance) {
   app.post('/api/auth/tokens', async (req) => {
     const user = requireUser(req);
     const { name } = z.object({ name: z.string().min(1) }).parse(req.body);
-    const token = 'bhv_' + randomToken(24);
+    const token = 'hln_' + randomToken(24);
     const [row] = await sql`insert into api_tokens (user_id, name, token_hash) values (${user.id}, ${name}, ${sha256(token)}) returning id, name, created_at`;
     return { ...row, token };
   });

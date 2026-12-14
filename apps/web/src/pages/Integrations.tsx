@@ -29,7 +29,7 @@ const FIELDS: Record<SourceKind, { label: string; fields: [string, string][]; se
   confluence: {
     label: 'Confluence space', secret: 'API token (Cloud) or personal access token (Data Center)', purposes: ['context'],
     fields: [['base_url', 'Site URL (https://you.atlassian.net)'], ['email', 'Account email (Cloud; empty for a Data Center token)'], ['space_key', 'Space key (optional: limits search)']],
-    help: 'Where specs and plans are written. Attach pages to a horizon, arc or day so agents read them, or import one as a Behave doc.',
+    help: 'Where specs and plans are written. Attach pages to a horizon, arc or day so agents read them, or import one as a Helion doc.',
   },
 };
 const PURPOSE_HELP: Record<Purpose, string> = { context: 'agents read it', work: 'code or tickets change here', tracker: 'work items are pushed here' };
@@ -47,7 +47,7 @@ export function IntegrationsPage() {
   const githubs = sources.filter((s) => s.kind === 'github');
   const [syncTo, setSyncTo] = useState('');
   const [adding, setAdding] = useState<SourceKind | null>(null);
-  const sync = useMutation({ mutationFn: () => api<{ url: string }>(`/api/projects/${key}/export/github`, { body: { branch: 'behave/sync', source: syncTo || githubs[0]?.name } }) });
+  const sync = useMutation({ mutationFn: () => api<{ url: string }>(`/api/projects/${key}/export/github`, { body: { branch: 'helion/sync', source: syncTo || githubs[0]?.name } }) });
   const inv = () => queryClient.invalidateQueries({ queryKey: ['sources'] });
   const attach = useMutation({ mutationFn: (b: object) => api(`/api/projects/${key}/links`, { body: b }), onSuccess: inv });
   const byName = new Map(sources.map((s) => [s.id, s.name]));
@@ -94,7 +94,7 @@ export function IntegrationsPage() {
         </div>
         {sync.data && <p className="text-sm text-emerald-700">Opened: <a className="underline" href={sync.data.url} target="_blank" rel="noreferrer">{sync.data.url}</a></p>}
         <ErrorText error={sync.error} />
-        <CopyBlock text={`claude mcp add --transport http behave ${location.origin}/mcp --header "Authorization: Bearer <your bhv_ token>"`} />
+        <CopyBlock text={`claude mcp add --transport http helion ${location.origin}/mcp --header "Authorization: Bearer <your hln_ token>"`} />
         <details className="text-xs text-stone-500"><summary className="cursor-pointer">Files in the export</summary><pre className="mt-2 max-h-60 overflow-auto rounded bg-stone-50 p-2">{files.data?.join('\n')}</pre></details>
       </section>
     </div>

@@ -86,7 +86,7 @@ export function ReferenceRow({ l, canEdit, invalidate }: { l: ItemLink; canEdit:
           </button>
         )}
         {l.kind !== 'url' && <button className="btn btn-ghost p-1" onClick={() => refresh.mutate()} title="Fetch again"><RefreshCw size={13} /></button>}
-        {canEdit && l.source && <button className="btn btn-ghost p-1" onClick={askImport} title="Import as a Behave document"><FileInput size={13} /></button>}
+        {canEdit && l.source && <button className="btn btn-ghost p-1" onClick={askImport} title="Import as a Helion document"><FileInput size={13} /></button>}
         <a className="btn btn-ghost p-1" href={l.url} target="_blank" rel="noreferrer" aria-label="Open"><ExternalLink size={13} /></a>
         {canEdit && <button className="btn btn-ghost p-1" onClick={() => del.mutate()} title="Remove"><Trash2 size={13} /></button>}
       </div>

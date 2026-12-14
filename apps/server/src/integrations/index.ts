@@ -45,7 +45,7 @@ export function describeSource(s: { kind: Kind; name: string; purposes: string[]
 }
 
 async function call(url: string, init: RequestInit & { accept?: string } = {}) {
-  const res = await fetch(url, { ...init, headers: { 'content-type': 'application/json', accept: init.accept ?? 'application/json', 'user-agent': 'behave-app', ...(init.headers ?? {}) } });
+  const res = await fetch(url, { ...init, headers: { 'content-type': 'application/json', accept: init.accept ?? 'application/json', 'user-agent': 'helion-app', ...(init.headers ?? {}) } });
   const text = await res.text();
   if (!res.ok) throw httpError(502, `${new URL(url).host} answered ${res.status}: ${text.slice(0, 300)}`);
   return init.accept && !init.accept.includes('json') ? text : text ? JSON.parse(text) : {};

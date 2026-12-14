@@ -1,4 +1,4 @@
-// What a work item can reach outside Behave: the project's sources, where its work happens
+// What a work item can reach outside Helion: the project's sources, where its work happens
 // (areas), and the references attached to it, its ancestors or the whole project.
 import { httpError } from './auth.ts';
 import { sql } from './db.ts';
