@@ -1,11 +1,11 @@
 # Spec: GitHub App connect
 
 - Brief: [brief.md](brief.md) · Examples and UX states: [examples.md](examples.md) · Decision: [ADR 0003](../../docs/adr/0003-github-app-for-repository-access.md)
-- Status: draft for G2 (ready). Goldfish review 1: not ready (4 blockers); this revision addresses them.
+- Status: draft for G2 (ready). Revision 3, after goldfish reviews 1 and 2 (both not ready). Reviews: [reviews.md](reviews.md)
 
 ## Problem
-To connect a GitHub **source** today, an admin pastes a token. The token usually reaches more repositories
-than it should and never expires. Helion copies it into every source and hands it to every **runner** (see the brief).
+To connect a GitHub **source** today, an admin pastes a token. The token usually reaches more repositories than it should,
+never expires, is copied into every source, and is handed to every **runner** (see the brief).
 
 ## Users
 - **Instance admin**: creates the **GitHub App** once per Helion instance.
@@ -13,74 +13,97 @@ than it should and never expires. Helion copies it into every source and hands i
 - **Runner** (machine): pushes a builder branch.
 
 ## Success measure
-In the first 4 weeks after release, at least 70% of new GitHub sources added from the Sources page are
-**installation sources**. Sources created by RepoSetup are left out of the count, because they stay **token sources**.
+At least 70% of new GitHub sources are added through the app in the 28 days after release. Query on `activity`
+in that window: `source.connected` (new; an installation source added from an offer) divided by
+`source.connected` + `source.added` where the source kind is `github`. RepoSetup logs `repo.created` and is left out.
 
 ## Non-goals
-- Creating repositories through the app. RepoSetup (`apps/server/src/routes/runners.ts:154-215`, `project_secrets.github_account`) keeps its token.
-- Installing the app on GitHub Enterprise Server. Token sources cover it.
+- Creating repositories through the app. RepoSetup (`apps/server/src/routes/runners.ts:137-219`) keeps its account token.
+- Installing the app on GitHub Enterprise Server. Token sources cover that case. `GITHUB_URL`/`GITHUB_API_URL` exist for tests and
+  are not a supported GHES path.
 - Migrating existing token sources, or removing the token form.
-- Acting on GitHub as the user. The user token is used only to build the connect offer, and then discarded.
-- Fixing token exposure on the runner's git command line (`apps/server/runner/helion-runner.mjs:149`) and adding
-  `APP_SECRET` rotation. Both problems exist today, and short-lived tokens shrink the first. Each is logged as a follow-up.
+- Acting on GitHub as the user. The user token only builds the connect offer, and then it is revoked.
+- Fixing token exposure on the runner's git command line (`apps/server/runner/helion-runner.mjs:149`) or adding `APP_SECRET` rotation.
+  Both problems exist today, and short-lived tokens make the first one smaller. Each is logged as a follow-up.
 - Signing in to Helion with GitHub.
 
 ## Behavior
-Rules R1 to R7, with examples E1.1 to E6.6, are in [examples.md](examples.md), along with the UX states.
-Decisions settled there:
-- The person always authorizes through OAuth as themselves, and the picker only offers repositories that this user can see (B2).
-- An installation source can only be created or re-pointed through the connect flow (B3).
-- The app is public by default, or private to one organization (B4).
-- Sources are matched by repository id, not by name.
-- Runner tokens include `workflows: write`.
-- The old per-project webhook route ignores installation sources.
+Rules R1 to R7 with examples E1.1 to E6.6 are in [examples.md](examples.md), along with the UX states. Decisions settled there:
+- OAuth always runs as the person, and offers are built from what that user can see on GitHub (E2.2, E2.3).
+- *work* needs `push` on GitHub (E2.4, E3.3).
+- Installation sources can't be forged or re-pointed through the plain source API (R3).
+- GitHub base URLs are instance settings only (R3).
+- `tokenFor` is lazy and is the only way to get a token, `push` tokens included (R4, R5).
+- Repository id, not name (E4.6).
+- Reattaching works within the same project only (E6.5).
+- The old webhook route never reaches installation sources (E6.6).
 
-## Token use sites (every one must go through `tokenFor`)
-All of these read `Source.token` from `getSource`/`getIntegration` (`apps/server/src/integrations/index.ts:24,33`).
-That loader now fills the token with `tokenFor`:
-- `routes/integrations.ts`: 44-47 (link), 146 (test), 154 (search), 162 (list PRs), 186 (refresh reference), 203 and 222 (create issue),
-  243-245 (refresh link), 263-265 (sync PR)
-- `integrations/index.ts`: 339 and 346 (fetchReference and searchSource, also reached from `mcp.ts:96,103`), 351 (testSource),
-  360-361 (goldfish diff)
-- `runners/jobs.ts`: 127-129 (dispatch), 163 and 173 (push token: minted separately, R5), 201-203 (ensurePR), 326-333 (comment), 344 (merge)
-- `routes/runners.ts`: 101 (GitHub Actions runner source)
-- Not changed: `routes/runners.ts`: 154-215 (RepoSetup, a non-goal)
+## Interfaces
+Routes, all under `/api`:
+- `POST github-app/manifest`, which returns the form target and manifest
+- `GET github-app/manifest/callback`
+- `GET github-app` and `DELETE github-app` (instance admin)
+- `GET github-app/oauth/callback`
+- `GET github-app/setup`
+- `POST projects/:key/github-app/connect`
+- `GET projects/:key/github-app/offers/:id`
+- `POST projects/:key/github-app/offers/:id/sources`, which takes a body of `[{repository_id, name, purposes, notes?, base_branch?}]` and is one batch that uses up the offer
+- `POST runner/jobs/:id/token`
+- `POST hooks/github-app`
+
+Tables (one migration):
+- `instance_secrets(key pk, value_enc, meta jsonb, updated_at)`, which holds the app (`key = 'github_app'`)
+- `oauth_states(id pk, hash, user_id, project_id null, step, expires_at, used_at)`
+- `connect_offers(id pk, user_id, project_id, installations jsonb, expires_at, used_at)`
+- `integrations.status` (`connected` | `disconnected`, default `connected`) and `integrations.status_reason`
+
+## Token use sites (every one goes through `tokenFor` once the source token is gone)
+- `apps/server/src/integrations/index.ts`: 24 and 33 (loaders stop decrypting), 56-67 (`gh()` base URL and token), 339 and 346 (fetchReference, searchSource;
+  also reached from `mcp.ts`:96 and 103), 351 (testSource), 360-361 (goldfish diff)
+- `apps/server/src/routes/integrations.ts`: 44-49 (attach link and fetchReference), 75 and 78 (`trackerFor`), 146 (test), 154 (search), 162 (list PRs),
+  186 (import), 203 and 222 (create issue), 243-247 (refresh link), 263-265 (sync PR)
+- `apps/server/src/runners/jobs.ts`: 65 and 70 (`repoFor`, which must not mint, E4.5), 74-84 (`cloneUrl`, R3), 127-129 (dispatch), 163 and 173 (push token, `use = push`),
+  201-203 (ensurePR), 326-333 (comment), 344 (merge)
+- `apps/server/src/routes/runners.ts`: 101 (GitHub Actions runner source, must not mint, E4.5)
+- Not changed: `routes/runners.ts`, 137-219 (RepoSetup, non-goal)
 
 ## Modules touched
 - `apps/server`:
-  - config: the `APP_SECRET` guard (E1.4)
-  - a new migration: `instance_secrets` for the app settings, `oauth_states`, `connect_offers`, and `integrations.status` and `status_reason`
-  - `integrations/index.ts`: `tokenFor`, the JWT, minting, a cache keyed by installation, repository and permissions, and the loader change
-  - a new `routes/github-app.ts`: the manifest flow, admin settings, the OAuth callback, the setup URL, the offer and its picker
-  - `routes/integrations.ts`: the R3 guards, the E6.6 skip, and the app webhook
-  - `runners/jobs.ts` and `routes/runners.ts`: per-claim tokens and the refresh endpoint
-  - `runner/helion-runner.mjs`: refresh before push, redaction, and the version header
-- `apps/web`: a new Admin › GitHub App page (instance admins, linked from Profile), and Sources (*Connect GitHub*, the picker, the disconnected state)
-- Docs: README (setup), GLOSSARY (terms added), this ADR
+  - config: `GITHUB_URL`, `GITHUB_API_URL`, the `APP_SECRET` guard
+  - the migration above
+  - `integrations/index.ts`: `tokenFor`, JWT, minting, cache, lazy client, `/repositories/{id}` paths
+  - a new `routes/github-app.ts`
+  - `routes/integrations.ts`: R3 guards, E6.6 filter, the app webhook, `source.connected` logging
+  - `runners/jobs.ts` and `routes/runners.ts`: push tokens, refresh endpoint, E5.5 error
+  - `runner/helion-runner.mjs`: refresh before push, redaction, version bump
+- `apps/web`:
+  - new Admin › GitHub App page, linked from Profile for instance admins
+  - Sources: *Connect GitHub*, picker, disconnected state, an installation-source edit form with only name, purposes, notes and base branch, no webhook URL on installation cards
+- Docs: README setup section, `.env.example` (`GITHUB_URL`/`GITHUB_API_URL`, commented out with their defaults), GLOSSARY
 
-## Slices (`slice-work` sets the detail after G2)
+## Slices (`slice-work` sets detail after G2)
 1. Instance admin creates the app (R1). Tier: risky.
-2. Connect offer, picker and installation sources, with the R3 guards (R2, R3). Tier: risky.
-3. `tokenFor` at every token use site (R4). Tier: risky.
+2. `tokenFor`, lazy client, base-URL settings and R3 guards, with no behavior change for token sources (R3, R4). Tier: risky.
+3. Connect offer, picker and installation sources (R2). Tier: risky.
 4. Per-job runner tokens and refresh (R5). Tier: risky.
-5. App webhooks, the disconnected state, and the old-route skip (R6). Tier: normal.
+5. App webhooks, the disconnected state and the old-route filter (R6). Tier: normal.
 
-Flow: `flow-risky-release` for slices 1 to 4, and `flow-feature` for 5. Appetite: 2 weeks (raised from 1 after review).
+Flow: `flow-risky-release` for slices 1 to 4, `flow-feature` for 5. Appetite: 2 weeks.
 
 ## Risks (premortem)
-- **Linking repositories the person can't see**: E2.2, E2.3 and E2.8. Offers are built server-side from the user's own view.
-- **Forging a source through the plain API**: E3.1 to E3.3. Tokens are only ever sent to `api.github.com` and `github.com`.
-- **A strange installation on a public app**: harmless. Without an offer it links to nothing, and its webhooks match no source.
-- **Private key leak**: E1.2, E1.4 and E1.7. The key is encrypted, never returned, and refused with the default `APP_SECRET`.
-- **A call path that skips `tokenFor`**: the loader is the only source of tokens. The fake GitHub server rejects anything
-  except installation tokens for installation sources (E4.1).
-- **Runs longer than an hour, and old runners**: E5.2 and E5.5.
-- **No public URL on self-hosted instances**: API calls work, but webhooks don't arrive. The admin page warns about this.
-- **Branch protection blocks the bot at G3**: GitHub's error is shown on the gate, the same way merge errors are today.
+- **Linking what you can't see, or writing where you can only read:** E2.3, E2.4, E3.3, E2.9.
+- **Forging or re-pointing a source:** E3.1 to E3.4. Tokens only go to `GITHUB_API_URL` and `GITHUB_URL`.
+- **Strangers installing a public app:** harmless. Without an offer, nothing is linked, and their webhooks match no source.
+- **Private key leak:** E1.2, E1.4, E1.7.
+- **A call path that skips `tokenFor`:** `Source.token` is removed, so the compiler finds every leftover. The fake rejects non-installation tokens (E4.1).
+- **Runs over an hour, and old runners:** E5.2, E5.5.
+- **No public URL:** API calls work but webhooks don't arrive. The admin page warns about this.
+- **Branch protection blocks the bot at G3:** GitHub's error is shown on the gate, as today.
 
 ## Rollout
-No flag is needed, because nothing changes until an instance admin creates the app. To roll back, delete the app settings (E1.8).
-Token sources are not affected. `plan-rollout` runs for slices 1 to 4 before G4.
+No flag is needed, because nothing changes until an instance admin creates the app. Rollback is E1.8. Token sources are unaffected.
+Slice 2 changes the token path for every source, so its tests must pass unchanged on token sources before merge.
+`plan-rollout` runs for slices 1 to 4 before G4.
 
 ## Open questions
-None left in the spec. The PO confirms the decisions listed under Behavior at G2.
+None in the spec. At G2 the PO confirms the decisions listed under Behavior.

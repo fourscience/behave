@@ -34,8 +34,8 @@ Personal tokens keep working for GitHub Enterprise and for anyone who prefers th
 2. *What happens to existing token sources?* Nothing. They keep working, and there is no forced migration.
 3. *Can someone link repositories they cannot see on GitHub?* No. Helion offers only the repositories the
    signed-in GitHub user can see, checked with their own authorization each time.
-4. *What if a builder run takes longer than the one-hour token?* The runner asks Helion for a fresh token
-   right before it pushes.
+4. *What if a builder run takes longer than the one-hour token?* When the token has 10 minutes or less left, the runner
+   asks Helion for a fresh one before it pushes.
 5. *Why should we NOT do this?* It is new auth surface: a private key Helion has to protect, an OAuth
    callback, and a webhook endpoint open to the internet. Self-hosted instances that GitHub cannot reach
    (no public URL) get no webhooks, and the setup is one more thing to explain. If most users are on

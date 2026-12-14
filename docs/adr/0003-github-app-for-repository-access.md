@@ -23,15 +23,21 @@ repositories on GitHub and approves the permissions they see.
 ## Decision
 Option 2. The instance admin creates the app once through the manifest flow, and Helion stores its id, slug, client id,
 client secret, webhook secret and private key encrypted at instance level. A GitHub source may refer to an
-installation (`config.installation_id`) instead of holding a token. One resolver, `tokenFor(source)`, returns a token
-for any GitHub call. For an installation it creates one for exactly that repository, caches it until 5 minutes before
-it expires, and holds it in memory only. Otherwise it returns the stored token.
+installation (`config.installation_id`) instead of holding a token. One resolver, `tokenFor(source, use)`, is the only way to
+get a GitHub token. It is called lazily, right before each request, and never when a source is merely loaded. For an
+installation it mints a token for exactly that repository: `use = api` gets the app's permissions, and `use = push` gets
+contents, workflows and metadata only. It caches the token in memory, keyed by installation, repository and use, until
+5 minutes before it expires. For a token source it returns the stored token.
+The GitHub web and API base URLs are instance settings (`GITHUB_URL`, `GITHUB_API_URL`), never per-source config, so a source
+can't send an installation token to another host.
 Personal tokens stay supported (GitHub Enterprise, instances GitHub cannot reach, people who prefer them).
 
 Linking always starts with OAuth as the person (`/login/oauth/authorize`), never with the code that may arrive on install.
 With that user token Helion lists the person's installations of this app and, per installation, the repositories *the person*
 can see (`GET /user/installations/{id}/repositories`), stores them as a short-lived server-side connect offer and discards
-the token. Only repositories in the offer can become installation sources, and the plain source API cannot set or change
+the token. Only repositories in the offer can become installation sources.
+A repository can be a *work* source (one the builder pushes to and G3 merges) only if the person has `push` on it on GitHub,
+so Helion never gives someone more than GitHub already does. The plain source API also cannot set or change
 `installation_id`, `repository_id`, owner, repo, `api_url` or `clone_url` on them. States are random, single use, 10 minutes,
 and bound to the Helion user and project. Sources point at GitHub's numeric repository id, so renames don't break them.
 
@@ -41,7 +47,7 @@ without an offer. An instance admin can instead create it under one organization
 ## Consequences
 - Good: tokens are short-lived, scoped to one repository, and never stored. People see on GitHub what they grant. PRs come from the
   `[bot]` identity. Webhooks are always signed.
-- Good: runner push tokens become per-job (contents and workflows only), so a leaked one is worth an hour at most.
+- Good: runner push tokens become per-job (contents, workflows and metadata only), so a leaked one is worth an hour at most.
 - Bad: the app's private key becomes Helion's most sensitive secret. It is protected by `APP_SECRET`, which has no rotation
   and an insecure default. In production Helion refuses to create the app, or to mint tokens, with the default `APP_SECRET`.
   Changing `APP_SECRET` makes the app settings unreadable; the admin must delete and re-create the app.
