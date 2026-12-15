@@ -7,7 +7,7 @@ import { sql } from '../db.ts';
 import { publish } from '../hub.ts';
 import { logActivity } from '../activity.ts';
 import { httpError } from '../auth.ts';
-import { getSource, github, listSources, upsertLink, type Source } from '../integrations/index.ts';
+import { getSource, github, githubWebUrl, listSources, upsertLink, type Source } from '../integrations/index.ts';
 import { getOrCreateArtifact, slugify, writeVersion } from '../artifacts.ts';
 import { effectiveAreas } from '../sources.ts';
 import { getFlow } from '../library.ts';
@@ -81,7 +81,7 @@ function cloneUrl(s: Source) {
   }
   return defaultCloneUrl(s);
 }
-const defaultCloneUrl = (s: Source) => `${(s.config.api_url || 'https://api.github.com').replace(/\/api\/v3\/?$/, '').replace('://api.github.com', '://github.com')}/${s.config.owner}/${s.config.repo}.git`;
+const defaultCloneUrl = (s: Source) => `${githubWebUrl(s.config.api_url)}/${s.config.owner}/${s.config.repo}.git`;
 
 export type JobSpec = {
   projectId: string; w: WorkItem; userId: string; harness: string; runnerId?: string; source?: string;

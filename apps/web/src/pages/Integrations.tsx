@@ -17,7 +17,7 @@ type KindDef = { label: string; fields: [string, string][]; secret: string; help
 const FIELDS: Record<SourceKind, KindDef> = {
   github: {
     label: 'GitHub repository', secret: 'Token (fine-grained: contents, issues, pull requests read/write)', purposes: ['context', 'work'],
-    fields: [['owner', 'Owner (user or org)'], ['repo', 'Repository'], ['base_branch', 'Base branch (optional)'], ['api_url', 'API URL (GitHub Enterprise, optional)'], ['webhook_secret', 'Webhook secret (optional)']],
+    fields: [['owner', 'Owner (user or org)'], ['repo', 'Repository'], ['base_branch', 'Base branch (optional)'], ['api_url', 'GitHub Enterprise (optional): your-tenant.ghe.com, or https://host/api/v3 for Enterprise Server'], ['webhook_secret', 'Webhook secret (optional)']],
     help: 'Code lives here. Agents read files, the goldfish verifies PR diffs, and work items can become issues.',
   },
   bitbucket: {
