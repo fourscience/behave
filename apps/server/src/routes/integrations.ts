@@ -19,16 +19,17 @@ const WORK_KINDS = ['github_pr', 'github_issue', 'bitbucket_pr', 'bitbucket_issu
 const MAX_REF = 200_000;
 /** Config keys that link a source to a GitHub App installation: only Connect GitHub sets them (R3). */
 const PROTECTED_IDS = ['installation_id', 'repository_id'];
-const ZERO = '00000000-0000-0000-0000-000000000000';
 
 /** References (pages, files, issues, URLs): attached per item (or to the project), with a content snapshot. */
-async function upsertRef(projectId: string, workItemId: string | null, kind: string, r: Remote, sourceId: string | null, inContext: boolean) {
+export async function upsertRef(projectId: string, workItemId: string | null, kind: string, r: Remote, sourceId: string | null, inContext: boolean) {
   const content = r.content ? r.content.slice(0, MAX_REF) : null;
+  // The zero uuid is a literal, not a parameter: a bound value inside the ON CONFLICT target stops matching the unique index
+  // once Postgres plans the statement generically (work/0002).
   const [l] = await sql`
     insert into external_links (project_id, work_item_id, kind, external_id, url, title, state, meta, source_id, in_context, content, fetched_at)
     values (${projectId}, ${workItemId}, ${kind}, ${r.external_id}, ${r.url}, ${r.title}, ${r.state}, ${sql.json((r.meta ?? {}) as never)}, ${sourceId},
             ${inContext}, ${content}, ${content == null ? null : sql`now()`})
-    on conflict (project_id, coalesce(work_item_id, ${ZERO}::uuid), coalesce(source_id, ${ZERO}::uuid), kind, external_id) where kind not in ('github_pr', 'github_issue', 'bitbucket_pr', 'bitbucket_issue')
+    on conflict (project_id, coalesce(work_item_id, '00000000-0000-0000-0000-000000000000'::uuid), coalesce(source_id, '00000000-0000-0000-0000-000000000000'::uuid), kind, external_id) where kind not in ('github_pr', 'github_issue', 'bitbucket_pr', 'bitbucket_issue')
     do update set url = excluded.url, title = excluded.title, state = excluded.state, meta = excluded.meta, in_context = excluded.in_context,
       content = coalesce(excluded.content, external_links.content), fetched_at = coalesce(excluded.fetched_at, external_links.fetched_at), updated_at = now()
     returning *`;

@@ -18,7 +18,7 @@ verify and G3. Flaky baseline: `apps/server/test/flow.test.ts` (around :156) fai
   - In the E1.7 state the page offers *Delete* but not *Try again*, on purpose.
   - Removing used and expired `oauth_states` rows is a follow-up.
 
-## S2. `tokenFor`, lazy clients, base URLs and R3 guards (tier: risky)
+## S2. `tokenFor`, lazy clients, base URLs and R3 guards (tier: risky). Goldfish verify: PASS
 - Why: R3 and R4. This is the riskiest change, because it touches every source kind. Token sources must behave exactly as today.
 - Server:
   - `tokenFor(source, use)` returning `{token, expires_at}`, the JWT, minting and the cache
@@ -30,7 +30,17 @@ verify and G3. Flaky baseline: `apps/server/test/flow.test.ts` (around :156) fai
 - Examples: E3.1 to E3.4 and E4.1 to E4.8. Installation sources are seeded directly in the database for tests.
 - Blocked by: S1 (the app's private key and id).
 
+- Notes from S2 verify:
+  - E4.4 returns 502, and marking the source *disconnected* waits for S3 (`TODO(S3)` in `mint()`).
+  - An empty `secret` on PUT is ignored, and an omitted `base_branch` clears it, as for token sources.
+  - RepoSetup's token is checked in `github-app-tokens.test.ts`; `runners.test.ts` is left unchanged.
+  - The pre-existing upsert bug is fixed under work/0002.
+
 ## S3. Connect offer, picker and installation sources (tier: risky)
+- Carried over from S2 verify, must do:
+  - `DELETE /api/github-app` calls `dropTokenCache()` (E1.8).
+  - Mark sources *disconnected* on E4.4 and replace the "not set up" message with the E1.8 reason.
+  - Until S5 ships, installation sources can receive unsigned events on the old webhook route, so pull the E6.6 filter into S3.
 - Why: R2. This is the walking skeleton: a person can connect a repository end to end.
 - Server:
   - migration: `connect_offers`, `integrations.status` and `status_reason`

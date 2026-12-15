@@ -6,7 +6,7 @@ import crypto from 'node:crypto';
 import http from 'node:http';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { FastifyInstance } from 'fastify';
-import { sql, migrate, useDatabase } from '../src/db.ts';
+import { sql, migrate } from '../src/db.ts';
 import { config } from '../src/config.ts';
 import { seedBuiltins } from '../src/library.ts';
 import { buildApp } from '../src/app.ts';
@@ -185,17 +185,6 @@ const R7 = APP_PERMISSIONS;
 const PUSH = { contents: 'write', metadata: 'read' };
 const READ = { contents: 'read', pull_requests: 'read', issues: 'read', metadata: 'read' };
 const TRACKER = { contents: 'read', pull_requests: 'read', issues: 'write', metadata: 'read' };
-/**
- * upsertLink and upsertRef pass the all-zero uuid as a bound parameter inside ON CONFLICT's index expression. From the 6th run of
- * that statement on one connection Postgres plans it generically, and then fails with "no unique or exclusion constraint matching
- * the ON CONFLICT specification". That exists before this slice (logged as a follow-up). These tests take a fresh pool before each
- * group of calls, so they don't depend on it.
- */
-async function freshConnections() {
-  const old = sql;
-  useDatabase(config.databaseUrl);
-  await old.end();
-}
 const hitsOn = (re: RegExp) => hits.filter((h) => re.test(h.path));
 const lastMint = () => mints[mints.length - 1];
 
@@ -340,12 +329,16 @@ describe('R3: installation sources cannot be forged or re-pointed', () => {
     const [after] = await sql`select config, notes, purposes from integrations where id = ${api.id}`;
     expect(after.config).toEqual(api.config);
     expect(after).toMatchObject({ notes: 'n', purposes: ['context', 'work'] });
+    // any other config key (e.g. webhook_secret, which the old webhook route trusts) is dropped, not stored
+    const extra = await put({ webhook_secret: 'chosen', anything: 'x' });
+    expect(extra.status).toBe(200);
+    const [stored] = await sql`select config from integrations where id = ${api.id}`;
+    expect(stored.config).toEqual(api.config);
   });
 });
 
 describe('R4: tokenFor and the clients of an installation source', () => {
   it('E4.1 every call goes to GITHUB_API_URL on /repositories/{id} paths with a token minted for that repository (never api_url from config)', async () => {
-    await freshConnections();
     dropTokenCache();
     mints.length = 0;
     hits.length = 0;
@@ -502,7 +495,6 @@ describe('E4.7, E4.8: purposes decide what a source may do', () => {
   });
 
   it('E4.8 a tracker source gets issues write and no contents or pull requests write, and the issue is created', async () => {
-    await freshConnections();
     dropTokenCache();
     mints.length = 0;
     // no source named: the only tracker is found (integrations.ts 75 and 78)
@@ -543,7 +535,6 @@ describe('E4.5, the builder: jobs on an installation work source', () => {
   });
 
   it('finishing the job opens the PR with an api token; a second run on the same branch finds the open PR by head=owner:branch', async () => {
-    await freshConnections();
     mints.length = 0;
     const fin = await call('x', 'POST', `/api/runner/jobs/${runId}/finish`, { ok: true, branch: 'b', commit: 'abc123', files: ['a.js'], summary: 'Done' }, auth());
     expect(fin.status, JSON.stringify(fin.body)).toBe(200);
@@ -560,7 +551,6 @@ describe('E4.5, the builder: jobs on an installation work source', () => {
   });
 
   it('the goldfish diff, its review comment and the G3 merge all go through tokenFor', async () => {
-    await freshConnections();
     const w = await getWorkItem(wiId);
     const diff = await prDiffForWorkItem(w);
     expect(diff).toEqual({ name: `pr-${prNo}.diff`, diff: 'diff --git a/x b/x\n+hello\n' });

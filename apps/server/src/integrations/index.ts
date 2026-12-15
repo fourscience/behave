@@ -288,11 +288,12 @@ export const github = {
 };
 
 /** PRs and issues: one row per project, source and number; the work item it belongs to can change. */
+// The zero uuid in ON CONFLICT is a literal on purpose: a bound parameter there breaks under generic plans (work/0002).
 export async function upsertLink(projectId: string, workItemId: string | null, kind: string, r: Remote, sourceId: string | null = null) {
   const [l] = await sql`
     insert into external_links (project_id, work_item_id, kind, external_id, url, title, state, meta, source_id)
     values (${projectId}, ${workItemId}, ${kind}, ${r.external_id}, ${r.url}, ${r.title}, ${r.state}, ${sql.json((r.meta ?? {}) as never)}, ${sourceId})
-    on conflict (project_id, coalesce(source_id, ${'00000000-0000-0000-0000-000000000000'}::uuid), kind, external_id) where kind in ('github_pr', 'github_issue', 'bitbucket_pr', 'bitbucket_issue')
+    on conflict (project_id, coalesce(source_id, '00000000-0000-0000-0000-000000000000'::uuid), kind, external_id) where kind in ('github_pr', 'github_issue', 'bitbucket_pr', 'bitbucket_issue')
     do update set work_item_id = coalesce(excluded.work_item_id, external_links.work_item_id),
       url = excluded.url, title = excluded.title, state = excluded.state, meta = external_links.meta || excluded.meta, updated_at = now()
     returning *`;
