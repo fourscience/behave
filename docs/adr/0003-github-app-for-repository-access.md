@@ -1,6 +1,6 @@
 # 0003. Reach GitHub through a GitHub App installation, keep tokens as a fallback
 
-- Status: proposed
+- Status: accepted
 - Date: 2026-12-14
 
 ## Context

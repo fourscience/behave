@@ -1,7 +1,7 @@
 # Brief: Connect GitHub by installing an app, not by pasting a token
 
 - Flow: `flow-risky-release` for the auth and token slices (1 to 4), `flow-feature` for the rest
-- Status: draft for G1 (bet)
+- Status: G1 (bet) approved by the PO on 2026-12-15
 - Date: 2026-12-14
 
 ## Frame

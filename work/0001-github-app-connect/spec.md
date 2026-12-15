@@ -1,7 +1,7 @@
 # Spec: GitHub App connect
 
 - Brief: [brief.md](brief.md) · Examples and UX states: [examples.md](examples.md) · Decision: [ADR 0003](../../docs/adr/0003-github-app-for-repository-access.md)
-- Status: goldfish-ready (review 6); waiting for G1 (bet) and G2 (ready). Revision 5, after goldfish reviews 1 to 4. Reviews: [reviews.md](reviews.md)
+- Status: G1 and G2 approved by the PO on 2026-12-15 (goldfish ready, review 6). Revision 6. Reviews: [reviews.md](reviews.md). Slices: [slices.md](slices.md)
 
 ## Problem
 To connect a GitHub **source** today, an admin pastes a token. The token usually reaches more repositories than it should,
