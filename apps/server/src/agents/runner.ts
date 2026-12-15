@@ -16,6 +16,7 @@ import { prDiffForWorkItem } from '../integrations/index.ts';
 import { referencesFor, sourcesBrief } from '../sources.ts';
 import { slugify } from '../artifacts.ts';
 import { enqueueJob, postReviewOnPR } from '../runners/jobs.ts';
+import { actionsPrompt, parseActions } from '../actions.ts';
 
 const MAX_REFS = 300_000;
 
@@ -124,6 +125,8 @@ export type StartRun = {
   instructions?: string;
   target?: string;
   chat?: boolean;
+  /** A workspace chat: a conversation in the project, not tied to one work item. */
+  chatId?: string;
   userId: string;
   /** Run the builder in a coding harness on a runner instead of writing a document (ADR 0002). */
   harness?: string;
@@ -169,13 +172,23 @@ export async function startRun(input: StartRun) {
     : [];
 
   let thread: ChatTurn[] = [];
-  if (CONTEXT_POLICY[agent].thread && w) {
+  let lastHuman: string | undefined;
+  if (CONTEXT_POLICY[agent].thread && (w || input.chatId)) {
     const msgs = await sql`
-      select m.body, m.agent, u.name, coalesce(pm.roles, '{}') as roles from messages m
+      select m.body, m.agent, m.actions, m.actions_status, u.name, coalesce(pm.roles, '{}') as roles from messages m
       left join users u on u.id = m.user_id left join project_members pm on pm.user_id = m.user_id and pm.project_id = ${input.projectId}
-      where m.work_item_id = ${w.id} order by m.created_at desc limit 40`;
-    thread = msgs.reverse().map((m) => (m.agent ? { role: 'assistant', content: m.body } : { role: 'user', content: `${m.name} (${(m.roles as string[]).join('/').toUpperCase() || 'member'}): ${m.body}` }));
+      where ${input.chatId ? sql`m.chat_id = ${input.chatId}` : sql`m.work_item_id = ${w!.id}`} order by m.created_at desc limit 40`;
+    thread = msgs.reverse().map((m) => (m.agent
+      ? { role: 'assistant', content: m.body + proposalNote(m.actions, m.actions_status) }
+      : { role: 'user', content: `${m.name} (${(m.roles as string[]).join('/').toUpperCase() || 'member'}): ${m.body}` }));
+    lastHuman = [...msgs].reverse().find((m) => !m.agent)?.body;
   }
+  // In a conversation the elephant can propose changes, so it needs the project's work items and the docs of the ones mentioned.
+  const conversing = !!input.chat && agent === 'elephant';
+  const [proj] = await sql<{ key: string }[]>`select key from projects where id = ${input.projectId}`;
+  const brief = conversing ? await projectBrief(input.projectId, proj.key, w, thread) : { tree: '', docs: [] as Doc[], left: [] as string[] };
+  ctx.docs.push(...brief.docs);
+  if (brief.left.length) ctx.warnings.push(`Left out over the budget for mentioned docs: ${brief.left.join(', ')}`);
 
   const system = [
     `You are the ${agent} agent in Helion, a workspace where humans orchestrate, agents work and humans review.`,
@@ -185,7 +198,10 @@ export async function startRun(input: StartRun) {
     houseRules ? `\n# House rules (AGENTS.md)\n${houseRules.content}` : '',
     `\n# What you may see\n${CONTEXT_POLICY[agent].sees}. You never see: ${CONTEXT_POLICY[agent].never}.`,
     input.chat
-      ? '\nYou are replying in the work item thread with humans. Be brief. Ask at most one question at a time.'
+      ? (input.chatId
+        ? '\nYou are chatting with a human in the project workspace, not about one work item. Be brief. Ask at most one question at a time.'
+        : '\nYou are replying in the work item thread with humans. Be brief. Ask at most one question at a time.')
+        + (conversing ? await actionsPrompt(input.projectId, proj.key, !!w) : '')
       : `\n# Output\nReturn ONLY the complete markdown for \`${resolved?.path}\`. No preamble. If the document already exists, return the full revised document.`,
   ].filter(Boolean).join('\n');
 
@@ -198,7 +214,7 @@ export async function startRun(input: StartRun) {
     why.length ? `\nWhy this exists (top first):\n${why.map((a) => `- ${a.level} #${a.number} ${a.title}${a.summary ? `: ${a.summary}` : ''}`).join('\n')}` : '',
     agent !== 'goldfish' ? `\n${await sourcesBrief(w)}` : '',
   ].filter((x) => x.trim()).join('\n') : '';
-  const ask = [header, docBlock ? `\n${docBlock}` : '', step ? `\nCurrent step: ${step.title}` : '', feedback.length ? `\n# Open human feedback\n${FEEDBACK_RULES}\n${formatFeedback(feedback)}` : '', input.instructions ? `\nInstructions from the human: ${input.instructions}` : ''].join('\n');
+  const ask = [header, brief.tree, docBlock ? `\n${docBlock}` : '', step ? `\nCurrent step: ${step.title}` : '', feedback.length ? `\n# Open human feedback\n${FEEDBACK_RULES}\n${formatFeedback(feedback)}` : '', input.instructions ? `\nInstructions from the human: ${input.instructions}` : ''].join('\n');
   const messages: ChatTurn[] = input.chat ? [{ role: 'user', content: ask + '\n\n(Thread follows.)' }, { role: 'assistant', content: 'Understood.' }, ...thread] : [{ role: 'user', content: ask }];
   if (messages[messages.length - 1].role !== 'user') messages.push({ role: 'user', content: input.instructions ?? 'Continue.' });
 
@@ -207,6 +223,7 @@ export async function startRun(input: StartRun) {
     documents: ctx.docs.map((d) => ({ path: d.path, version: d.version ?? null, chars: d.content.length })),
     excluded: ctx.excluded,
     thread: thread.length,
+    chat: input.chatId ?? null,
     feedback: feedback.map((f) => ({ id: f.id, path: f.path, author: f.author })),
     warnings: ctx.warnings,
     policy: CONTEXT_POLICY[agent],
@@ -226,16 +243,16 @@ export async function startRun(input: StartRun) {
     });
   }
   const [run] = await sql`
-    insert into agent_runs (project_id, work_item_id, step_id, agent, skill, mode, provider_id, provider_label, model, status, context, instructions, created_by)
-    values (${input.projectId}, ${w?.id ?? null}, ${step?.id ?? null}, ${agent}, ${skill ?? null}, ${modes.join(',') || null}, ${provider.id},
+    insert into agent_runs (project_id, work_item_id, chat_id, step_id, agent, skill, mode, provider_id, provider_label, model, status, context, instructions, created_by)
+    values (${input.projectId}, ${w?.id ?? null}, ${input.chatId ?? null}, ${step?.id ?? null}, ${agent}, ${skill ?? null}, ${modes.join(',') || null}, ${provider.id},
             ${provider.name}, ${model}, 'running', ${sql.json(manifest as never)}, ${input.instructions ?? null}, ${input.userId})
     returning *`;
-  publish({ projectId: input.projectId, type: 'run.updated', id: run.id, workItemId: w?.id });
-  await logActivity({ projectId: input.projectId, workItemId: w?.id, userId: input.userId, agent, action: 'run.started', summary: `started ${agent}${skill ? ' · ' + skill : ''}${w ? ' on #' + w.number : ''} (${provider.name} / ${model})` });
+  publish({ projectId: input.projectId, type: 'run.updated', id: run.id, workItemId: w?.id, data: input.chatId ? { chatId: input.chatId } : undefined, userId: input.chatId ? input.userId : undefined });
+  await logActivity({ projectId: input.projectId, workItemId: w?.id, userId: input.userId, agent, action: 'run.started', summary: `started ${agent}${skill ? ' · ' + skill : ''}${w ? ' on #' + w.number : input.chatId ? ' in a chat' : ''} (${provider.name} / ${model})` });
 
   void execute(run.id, provider, {
-    tier, system, messages, w, resolved, chat: !!input.chat, userId: input.userId, projectId: input.projectId, agent, skill, modes,
-    mock: { agent, skill, skillBody: skillItem ? skillBody(skillItem.content) : undefined, modes, documents: [...ctx.docs, { path: '#thread', content: thread.map((t) => t.content).join('\n') }], feedback: feedback.filter((f) => f.path === resolved?.path).map((f) => ({ author: f.author, quote: f.quote, body: f.body })), target: resolved?.path, lastUserMessage: input.instructions ?? [...thread].reverse().find((t) => t.role === 'user')?.content },
+    tier, system, messages, w, resolved, chat: !!input.chat, chatId: input.chatId, userId: input.userId, projectId: input.projectId, agent, skill, modes,
+    mock: { agent, skill, skillBody: skillItem ? skillBody(skillItem.content) : undefined, modes, documents: [...ctx.docs, { path: '#thread', content: thread.map((t) => t.content).join('\n') }], feedback: feedback.filter((f) => f.path === resolved?.path).map((f) => ({ author: f.author, quote: f.quote, body: f.body })), target: resolved?.path, lastUserMessage: input.instructions ?? lastHuman, projectKey: proj.key, canPropose: conversing },
   });
   return run;
 }
@@ -245,7 +262,7 @@ async function execute(
   provider: ProviderRow,
   o: {
     tier: Tier; system: string; messages: ChatTurn[]; w: WorkItem | null; resolved?: { workItemId: string | null; path: string };
-    chat: boolean; userId: string; projectId: string; agent: AgentName; skill?: string; modes: string[];
+    chat: boolean; chatId?: string; userId: string; projectId: string; agent: AgentName; skill?: string; modes: string[];
     mock: Parameters<typeof generate>[1]['mock'];
   },
 ) {
@@ -253,7 +270,7 @@ async function execute(
   let all = '';
   const flush = () => {
     if (!pending) return;
-    publish({ projectId: o.projectId, type: 'run.delta', id: runId, workItemId: o.w?.id, data: pending });
+    publish({ projectId: o.projectId, type: 'run.delta', id: runId, workItemId: o.w?.id, data: pending, userId: o.chatId ? o.userId : undefined });
     pending = '';
   };
   const timer = setInterval(flush, 150);
@@ -270,9 +287,14 @@ async function execute(
     const text = result.text || all;
     const verdict = text.match(VERDICT)?.[1]?.toUpperCase() ?? null;
     let artifactId: string | null = null;
-    if (o.chat && o.w) {
-      const [m] = await sql`insert into messages (work_item_id, agent, run_id, body) values (${o.w.id}, ${o.agent}, ${runId}, ${text}) returning id`;
-      publish({ projectId: o.projectId, type: 'message.created', id: m.id, workItemId: o.w.id });
+    if (o.chat && (o.w || o.chatId)) {
+      const { body, actions } = o.agent === 'elephant' ? parseActions(text) : { body: text, actions: null };
+      const [m] = await sql`
+        insert into messages (work_item_id, chat_id, agent, run_id, body, actions, actions_status)
+        values (${o.chatId ? null : o.w!.id}, ${o.chatId ?? null}, ${o.agent}, ${runId}, ${body}, ${actions ? sql.json(actions as never) : null}, ${actions ? 'proposed' : null})
+        returning id`;
+      if (o.chatId) await sql`update chats set updated_at = now() where id = ${o.chatId}`;
+      publish({ projectId: o.projectId, type: 'message.created', id: m.id, workItemId: o.w?.id, data: o.chatId ? { chatId: o.chatId } : undefined, userId: o.chatId ? o.userId : undefined });
     } else if (o.resolved) {
       const a = await getOrCreateArtifact(o.projectId, o.resolved.workItemId, o.resolved.path, null);
       await writeVersion(a.id, text.trim() + '\n', { userId: null, source: 'agent', runId, note: `${o.agent}${o.skill ? ' · ' + o.skill : ''}` });
@@ -293,5 +315,60 @@ async function execute(
     await sql`update agent_runs set status = 'failed', error = ${(e as Error).message}, output = ${all}, finished_at = now() where id = ${runId}`;
     await logActivity({ projectId: o.projectId, workItemId: o.w?.id, agent: o.agent, action: 'run.failed', summary: `${o.agent} failed: ${(e as Error).message.slice(0, 200)}` });
   }
-  publish({ projectId: o.projectId, type: 'run.updated', id: runId, workItemId: o.w?.id });
+  if (o.chatId) await sql`update chats set answering_since = null where id = ${o.chatId}`.catch(() => undefined);
+  publish({ projectId: o.projectId, type: 'run.updated', id: runId, workItemId: o.w?.id, data: o.chatId ? { chatId: o.chatId } : undefined, userId: o.chatId ? o.userId : undefined });
+}
+
+/** What became of an earlier proposal, so the elephant does not propose the same thing twice. */
+function proposalNote(actions: unknown, status: string | null) {
+  if (!Array.isArray(actions) || !actions.length) return '';
+  const lines = (actions as { do: string; title?: string; path?: string; status: string; result?: { key?: string }; error?: string }[]).map((a) =>
+    `- ${a.do} ${a.title ?? a.path ?? ''}: ${a.status}${a.result?.key ? ` (${a.result.key})` : ''}${a.error ? ` - ${a.error}` : ''}`);
+  return `\n\n[Proposed ${actions.length} change(s), ${status === 'proposed' ? 'waiting for a human' : status}:\n${lines.join('\n')}]`;
+}
+
+const MAX_TREE = 300;
+const MAX_MENTIONED_DOCS = 200_000;
+
+/** The project's open work items as a tree, and the docs of every work item the conversation mentions by key. */
+async function projectBrief(projectId: string, projectKey: string, w: WorkItem | null, thread: ChatTurn[]) {
+  const items = await sql<{ id: string; number: number; level: string; title: string; stage: string; parent_id: string | null; flow_key: string }[]>`
+    select id, number, level, title, stage, parent_id, flow_key from work_items
+    where project_id = ${projectId} and status = 'active' order by position, number limit ${MAX_TREE}`;
+  type Row = (typeof items)[number];
+  const kids = new Map<string | null, Row[]>();
+  const ids = new Set(items.map((i) => i.id));
+  for (const i of items) {
+    const p = i.parent_id && ids.has(i.parent_id) ? i.parent_id : null;
+    kids.set(p, [...(kids.get(p) ?? []), i]);
+  }
+  const lines: string[] = [];
+  const walk = (parent: string | null, depth: number) => {
+    for (const i of kids.get(parent) ?? []) {
+      lines.push(`${'  '.repeat(depth)}- ${projectKey}-${i.number} ${i.level} "${i.title}" (${i.stage}${i.flow_key === 'none' ? ', rolls up' : ''})${w?.id === i.id ? ' <- this thread' : ''}`);
+      walk(i.id, depth + 1);
+    }
+  };
+  walk(null, 0);
+  const tree = `\n# Open work items in ${projectKey}${items.length >= MAX_TREE ? ` (first ${MAX_TREE})` : ''}\n${lines.join('\n') || '- none yet'}`;
+
+  // Newest mentions first, so the budget goes to what is being talked about now.
+  const keys: number[] = [];
+  const pattern = new RegExp(`\\b${projectKey}-(\\d+)\\b`, 'gi');
+  for (const t of [...thread].reverse()) for (const m of t.content.matchAll(pattern)) if (!keys.includes(Number(m[1]))) keys.push(Number(m[1]));
+  const docs: Doc[] = [];
+  const left: string[] = [];
+  let budget = MAX_MENTIONED_DOCS;
+  for (const n of keys) {
+    const [item] = await sql<WorkItem[]>`select * from work_items where project_id = ${projectId} and number = ${n}`;
+    if (!item || item.id === w?.id) continue;
+    for (const d of await itemDocs(item)) {
+      if (d.content.length > budget) { left.push(`${projectKey}-${n}/${d.path}`); continue; }
+      budget -= d.content.length;
+      docs.push({ ...d, path: `${projectKey}-${n}/${d.path}` });
+    }
+  }
+  // Say what is missing, so the elephant appends instead of replacing a doc it has not read.
+  const missing = left.length ? `\nNot shown (too long for this conversation; append to these, never replace): ${left.join(', ')}` : '';
+  return { tree: tree + missing, docs, left };
 }

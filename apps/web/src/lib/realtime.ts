@@ -85,6 +85,7 @@ class Realtime {
         inv(['runs']);
         inv(['run', e.id]);
         if (e.workItemId) inv(['item', e.workItemId]);
+        if (e.data?.chatId) inv(['chat', e.data.chatId]);
         return;
       case 'work_item.created':
       case 'work_item.updated':
@@ -104,6 +105,11 @@ class Realtime {
         inv(['artifact-meta', e.id]);
         return;
       case 'message.created':
+        if (e.data?.chatId) {
+          inv(['chat-messages', e.data.chatId]);
+          inv(['chats']);
+          return;
+        }
         inv(['messages', e.workItemId]);
         inv(['my-work']);
         return;

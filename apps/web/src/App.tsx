@@ -29,6 +29,7 @@ export function App() {
           <Route path="/" element={<HomePage />} />
           <Route path="/profile" element={<ProfilePage />} />
           <Route path="/workspace" element={<WorkspacePage />} />
+          <Route path="/workspace/chat/:chatId" element={<WorkspacePage />} />
           <Route path="/workspace/:key/:num" element={<WorkspacePage />} />
           <Route path="/p/:key/*" element={<ProjectLayout />} />
           <Route path="*" element={<Navigate to="/" replace />} />

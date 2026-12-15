@@ -20,6 +20,7 @@ import { ChildrenList, Overview } from '../components/Children.tsx';
 import { childLevel, LEVEL_ORDER, LEVEL_STYLE, PLAN_DOC } from '../lib/hierarchy.ts';
 import { NewWorkItem } from '../components/NewWorkItem.tsx';
 import { CopyBlock } from './Profile.tsx';
+import { LiveReply, Proposal } from '../components/Proposal.tsx';
 import { ActivityList } from './ActivityPage.tsx';
 import { BuildBox, HarnessRunBody } from '../components/Runners.tsx';
 
@@ -577,10 +578,11 @@ export function Thread({ w, canEdit, compact }: { w: WorkItem; canEdit: boolean;
                 {canEdit && <button className="ml-auto underline" onClick={() => setSaving(m)}><Save size={11} className="inline" /> Save to artifact</button>}
               </div>
               <Markdown>{m.body}</Markdown>
+              {m.actions && <Proposal messageId={m.id} actions={m.actions} status={m.actions_status} claimedAt={m.actions_claimed_at} projectKey={key} canEdit={canEdit} onChanged={() => queryClient.invalidateQueries({ queryKey: ['messages', w.id] })} />}
             </div>
           </div>
         ))}
-        {pendingChat && <div className="flex gap-2"><span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-stone-900 text-white"><Bot size={14} /></span><div className="min-w-0 flex-1 rounded-lg bg-white px-3 py-2 ring-1 ring-stone-200">{live ? <Markdown>{live}</Markdown> : <Spinner />}</div></div>}
+        {pendingChat && <div className="flex gap-2"><span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-stone-900 text-white"><Bot size={14} /></span><div className="min-w-0 flex-1 rounded-lg bg-white px-3 py-2 ring-1 ring-stone-200">{live ? <LiveReply text={live} /> : <Spinner />}</div></div>}
       </div>
       {canEdit && (
         <form className={`sticky bottom-0 mt-4 space-y-2 rounded-lg border border-stone-200 bg-white p-2 shadow-sm ${compact ? 'mb-3 pb-safe' : ''}`} onSubmit={(e) => { e.preventDefault(); if (body.trim()) send.mutate(); }}>

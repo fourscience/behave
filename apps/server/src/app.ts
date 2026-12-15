@@ -8,6 +8,7 @@ import { config } from './config.ts';
 import { authenticate, authRoutes } from './auth.ts';
 import { projectRoutes } from './routes/projects.ts';
 import { workRoutes } from './routes/work.ts';
+import { chatRoutes } from './routes/chats.ts';
 import { docRoutes } from './routes/docs.ts';
 import { integrationRoutes } from './routes/integrations.ts';
 import { realtime } from './realtime.ts';
@@ -44,6 +45,7 @@ export async function buildApp(opts: { logger?: boolean } = {}) {
   authRoutes(app);
   projectRoutes(app);
   workRoutes(app);
+  chatRoutes(app);
   docRoutes(app);
   integrationRoutes(app);
   mcpRoutes(app);

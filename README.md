@@ -84,7 +84,17 @@ Sparks are a checklist inside their day or slice: they don't hold the day back, 
 **Workspace** (top bar, or `/workspace`) is the shortcut for working with the AI, laid out like a chat app:
 - **Sidebar:** every open work item you are involved in, across projects: ones you created, are assigned to,
   wrote in, or where a gate waits for one of your roles ("Needs you" first). Search, or switch to "All" to include finished work.
-- **Chat:** the item's thread with the elephant (pick a skill such as `grill`), live, with "Save to artifact".
+- **Chats:** **New chat** starts a conversation with the elephant in a project, about no work item in particular.
+  Ask it to frame a horizon, split one into arcs, add days, or fix a doc. It sees the project's open work items as a tree,
+  the glossary and ADRs, and the docs of any work item you mention by key (`HEL-12`). A chat is private to you.
+- **Thread:** the item's thread with the elephant (pick a skill such as `grill`), live, with "Save to artifact".
+- **Proposals:** in a chat or a thread, the elephant can propose changes: create horizons, arcs, days, slices or sparks
+  (nested in one go), update a work item's title, summary or parent, and write or append to docs (a work item's, or
+  project docs such as `/GLOSSARY.md`). They show as a card under its message, and nothing changes until someone with
+  edit access presses **Apply**. It runs with your rights, every doc write is a new version, and each change succeeds or fails
+  on its own. Gates and steps are never proposals: humans own the gates. It works with every AI provider, the offline
+  mock included: there, write one change per line, like `create horizon: …`, `create arc: …` (it goes under the horizon above),
+  `create day: … under HEL-4` or `write brief.md on HEL-4: …`.
 - **Details:** the active step, all steps by phase, docs (open one in place of the chat), references, pull requests,
   parent and child items (each with its own thread) and recent agent runs.
 
