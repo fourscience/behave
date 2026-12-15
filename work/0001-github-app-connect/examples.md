@@ -94,7 +94,8 @@ right before each request. Loading a source never decrypts or mints, so `Source.
   call is made, then nothing new is minted. With 5 minutes or less left, a new token is minted first. `push` tokens are never cached.
 - **E4.7** Given an installation source with only *context* (`acme/docs`), when someone opens a sync PR to it (`POST export/github`), starts a builder
   run with `source: docs`, or adds a GitHub Actions runner on it, then the action is refused with 403 "docs is not a work source".
-  Pushing a work item to it as an issue is refused with 403 "docs is not a tracker source". Reads (references,
+  Pushing a work item as an issue to any installation source without *tracker* (including a *work*-only one) is refused with
+  403 "docs is not a tracker source". Reads (references,
   search, PR list) work with a read-only token.
 - **E4.8** Given an installation source with *context* and *tracker*, when a work item is pushed to it as an issue, then the token has
   issues write but no contents or pull requests write, and the issue is created.

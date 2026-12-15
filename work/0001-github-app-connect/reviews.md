@@ -82,3 +82,6 @@ N1 and N2 are resolved. One new blocker: a PUT could add *tracker* without `push
 pushing an issue to a non-tracker source needs a message, and the base permissions for a tracker-only source were unclear.
 Addressed in revision 6: E3.3 refuses *work* and *tracker* through PUT, R4 states the shared read base, E4.7 adds the tracker refusal,
 and the UX row disables both.
+
+## Goldfish 6 (verify): READY
+B1 and S1-S3 from review 5 are resolved, and there are no new blockers. One nit (an issue push to a *work*-only source) is applied: E4.7 now refuses it for any source without *tracker*.
