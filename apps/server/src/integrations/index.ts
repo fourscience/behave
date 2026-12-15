@@ -72,10 +72,19 @@ export function githubWebUrl(apiUrl?: string | null) {
   return githubApiUrl(apiUrl).replace(/\/api\/v3$/, '').replace('://api.github.com', '://github.com').replace(/:\/\/api\.([^/]+\.ghe\.com)/, '://$1');
 }
 
-const gh = (i: { token?: string; config: Record<string, string> }) => {
+/** GitHub says only "Bad credentials" on a 401: say what usually causes it. */
+const ghCall = (url: string, init: RequestInit & { accept?: string } = {}) => call(url, init).catch((e: Error) => {
+  if (!/ answered 401:/.test(e.message)) throw e;
+  throw httpError(502, `${e.message} - GitHub refused the token: it is expired, revoked or mistyped, or was made on another GitHub `
+    + `(a token from github.com does not work on ${new URL(url).host.replace(/^api\./, '')}; make it there). Save a new token in Sources.`);
+});
+
+const gh = (i: { name?: string; token?: string; config: Record<string, string> }) => {
+  if (!i.token) throw httpError(400, `No token saved for source "${i.name ?? `${i.config.owner}/${i.config.repo}`}": add one in Sources`);
   const base = githubApiUrl(i.config.api_url);
   const repo = `${i.config.owner}/${i.config.repo}`;
   const headers = { authorization: `Bearer ${i.token}`, 'x-github-api-version': '2022-11-28' };
+  const call = ghCall;
   return {
     repo,
     get: (p: string, accept?: string) => call(`${base}${p}`, { headers, accept }),
@@ -101,7 +110,12 @@ export const githubAccount = (token: string, apiUrl?: string) => {
 
 export const github = {
   async test(i: Integration & { token?: string }) {
-    const r = await gh(i).get(`/repos/${gh(i).repo}`);
+    const r = await gh(i).get(`/repos/${gh(i).repo}`).catch((e: Error) => {
+      if (!/ answered 404:/.test(e.message)) throw e;
+      throw httpError(502, `${e.message} - the token works, but GitHub shows no repository ${gh(i).repo} to it. Check owner and repository `
+        + `(names only, no URL), and that the token can see it: a fine-grained token must list this repository and be approved by the organization if required; `
+        + `a classic token needs the repo scope and, with SSO, must be authorized for the organization.`);
+    });
     return `Connected to ${r.full_name} (default branch ${r.default_branch})`;
   },
   async createIssue(i: Integration & { token?: string }, title: string, body: string, labels: string[] = []): Promise<Remote> {

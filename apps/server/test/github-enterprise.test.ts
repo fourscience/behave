@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { githubApiUrl, githubWebUrl } from '../src/integrations/index.ts';
+import { github, githubApiUrl, githubWebUrl } from '../src/integrations/index.ts';
 
 describe('GitHub Enterprise hosts', () => {
   it('reaches the REST API of a data-residency tenant, whichever form of its address is given', () => {
@@ -21,5 +21,25 @@ describe('GitHub Enterprise hosts', () => {
     expect(githubWebUrl('otp-hq.ghe.com')).toBe('https://otp-hq.ghe.com');
     expect(githubWebUrl('https://api.otp-hq.ghe.com')).toBe('https://otp-hq.ghe.com');
     expect(githubWebUrl('https://git.example.com/api/v3')).toBe('https://git.example.com');
+  });
+});
+
+describe('GitHub token', () => {
+  it('refuses to call GitHub without a saved token instead of sending "Bearer undefined"', async () => {
+    const source = { id: 'x', project_id: 'p', kind: 'github' as const, name: 'backend', purposes: [], notes: '', config: { owner: 'o', repo: 'r', api_url: 'otp-hq.ghe.com' }, secret_enc: null };
+    await expect(github.test(source)).rejects.toThrow(/No token saved for source "backend"/);
+  });
+});
+
+describe('GitHub connection test', () => {
+  it('explains a 404 on the repository as a name or access problem', async () => {
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async () => new Response('{"message":"Not Found"}', { status: 404 })) as typeof fetch;
+    try {
+      const source = { id: 'x', project_id: 'p', kind: 'github' as const, name: 'backend', purposes: [], notes: '', config: { owner: 'o', repo: 'r', api_url: 'otp-hq.ghe.com' }, secret_enc: null, token: 't' };
+      await expect(github.test(source)).rejects.toThrow(/the token works, but GitHub shows no repository o\/r/);
+    } finally {
+      globalThis.fetch = realFetch;
+    }
   });
 });

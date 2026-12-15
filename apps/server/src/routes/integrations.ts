@@ -105,7 +105,7 @@ export function integrationRoutes(app: FastifyInstance) {
 
   const sourceBody = z.object({
     kind: z.enum(KINDS), name: z.string().trim().toLowerCase().regex(/^[a-z0-9][a-z0-9-]{0,39}$/, 'Name: lowercase letters, digits and dashes (backend, mobile-app, specs)'),
-    purposes: PURPOSES, notes: z.string().max(500).default(''), config: z.record(z.string()), secret: z.string().optional(),
+    purposes: PURPOSES, notes: z.string().max(500).default(''), config: z.record(z.string()), secret: z.string().trim().optional(),
   });
 
   app.post('/api/projects/:key/sources', async (req) => {
