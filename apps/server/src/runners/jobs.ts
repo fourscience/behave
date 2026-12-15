@@ -1,13 +1,13 @@
 // Build jobs (ADR 0002). A builder run with a harness is a job: queued on one runner, claimed over HTTP,
 // executed by runner/helion-runner.mjs, then reported back here. The server does every GitHub call:
 // it opens the pull request, links it to the work item, writes build.md and completes the build step.
-import { config } from '../config.ts';
+import { config, githubUrl } from '../config.ts';
 import { decrypt, randomToken, sha256 } from '../crypto.ts';
 import { sql } from '../db.ts';
 import { publish } from '../hub.ts';
 import { logActivity } from '../activity.ts';
 import { httpError } from '../auth.ts';
-import { getSource, github, listSources, upsertLink, type Source } from '../integrations/index.ts';
+import { getSource, github, isInstallationSource, listSources, requirePurpose, tokenFor, upsertLink, type Source } from '../integrations/index.ts';
 import { getOrCreateArtifact, slugify, writeVersion } from '../artifacts.ts';
 import { effectiveAreas } from '../sources.ts';
 import { getFlow } from '../library.ts';
@@ -62,7 +62,11 @@ async function pickRunner(projectId: string, runnerId?: string) {
 
 /** The repository a work item's build goes to: the named source, else the first GitHub work source in its areas. */
 async function repoFor(w: WorkItem, source?: string): Promise<Source> {
-  if (source) return getSource(w.project_id, source);
+  if (source) {
+    const s = await getSource(w.project_id, source);
+    requirePurpose(s, 'work'); // E4.7: a context or tracker installation source can't be built in
+    return s;
+  }
   const { areas } = await effectiveAreas(w);
   const all = await listSources(w.project_id);
   const repo = all.find((s) => s.kind === 'github' && s.purposes.includes('work') && areas.includes(s.name)) ?? all.find((s) => s.kind === 'github' && s.purposes.includes('work'));
@@ -72,6 +76,7 @@ async function repoFor(w: WorkItem, source?: string): Promise<Source> {
 
 /** Where to clone from. A custom clone_url must be a real remote (or a local path, when the server allows it). */
 function cloneUrl(s: Source) {
+  if (isInstallationSource(s)) return defaultCloneUrl(s); // R3: never from config
   const custom = s.config.clone_url?.trim();
   if (custom) {
     const remote = /^(https:\/\/|ssh:\/\/|git@[\w.-]+:)/.test(custom);
@@ -81,7 +86,7 @@ function cloneUrl(s: Source) {
   }
   return defaultCloneUrl(s);
 }
-const defaultCloneUrl = (s: Source) => `${(s.config.api_url || 'https://api.github.com').replace(/\/api\/v3\/?$/, '').replace('://api.github.com', '://github.com')}/${s.config.owner}/${s.config.repo}.git`;
+const defaultCloneUrl = (s: Source) => isInstallationSource(s) ? `${githubUrl()}/${s.config.owner}/${s.config.repo}.git` : `${(s.config.api_url || 'https://api.github.com').replace(/\/api\/v3\/?$/, '').replace('://api.github.com', '://github.com')}/${s.config.owner}/${s.config.repo}.git`;
 
 export type JobSpec = {
   projectId: string; w: WorkItem; userId: string; harness: string; runnerId?: string; source?: string;
@@ -170,7 +175,7 @@ async function jobPayload(runner: Runner, run: Record<string, any>) {
   }
   return {
     id: run.id, harness: run.harness, branch: run.job.branch, title: run.job.title, commit_message: run.job.commit_message, prompt: run.job.prompt,
-    repo: { name: run.job.repo.name, clone_url: cloneUrl(repo), base_branch: run.job.repo.base_branch, push_token: repo.token },
+    repo: { name: run.job.repo.name, clone_url: cloneUrl(repo), base_branch: run.job.repo.base_branch, push_token: (await tokenFor(repo, 'push')).token },
     provider,
   };
 }

@@ -12,7 +12,7 @@ import { encrypt, decrypt, sha256 } from '../crypto.ts';
 import { httpError, projectIdFromKey, requireProject } from '../auth.ts';
 import { logActivity } from '../activity.ts';
 import { publish } from '../hub.ts';
-import { githubAccount, github, describeSource, getSource } from '../integrations/index.ts';
+import { githubAccount, github, describeSource, getSource, requirePurpose, type Source } from '../integrations/index.ts';
 import { exportFiles } from '../export.ts';
 import { generate, modelFor, type ProviderRow } from '../agents/providers.ts';
 import { failJobsOf, appendLog, cancel, claim, finish, HARNESS_INFO, listRunners, newRunnerToken, RUNNER_KINDS, runnerFromToken, workflowYaml } from '../runners/jobs.ts';
@@ -100,6 +100,7 @@ export function runnerRoutes(app: FastifyInstance) {
     if (b.kind === 'github_actions') {
       const s = await getSource(pid, b.config.source ?? '');
       if (s.kind !== 'github') throw httpError(400, 'GitHub Actions runners need a GitHub source');
+      requirePurpose(s, 'work'); // E4.7: dispatching a run writes to the repository
     }
     if (b.kind === 'webhook' && !/^https?:\/\//.test(b.config.url ?? '')) throw httpError(400, 'Webhook runners need a url');
     const token = newRunnerToken();
@@ -212,7 +213,7 @@ Answer ONLY with JSON: {"repos":[{"name":"repo-name","source":"short-name","desc
     // The way of working goes in with the first commit, so every harness reads the same skills and rules.
     const files = { ...(await exportFiles(pid, { workItems: false, serverUrl: serverUrl(req) })), '.github/workflows/helion.yml': workflowYaml() };
     let warning: string | undefined;
-    await github.commitFiles({ ...s, token: a.token, config: cfg } as never, files, 'Set up the way of working from Helion').catch((e) => { warning = `Created, but the starter files were not committed: ${(e as Error).message}`; });
+    await github.commitFiles({ ...s, config: cfg } as unknown as Source, files, 'Set up the way of working from Helion', undefined, a.token).catch((e) => { warning = `Created, but the starter files were not committed: ${(e as Error).message}`; });
     await logActivity({ projectId: pid, userId: user.id, action: 'repo.created', summary: `created the repository ${repo.full_name} and connected it as ${describeSource(s as never)}` });
     publish({ projectId: pid, type: 'project.updated' });
     return { source: s, url: repo.html_url, warning };

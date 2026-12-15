@@ -1,6 +1,8 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+export const DEFAULT_APP_SECRET = 'dev-only-insecure-secret-change-me';
+
 const here = path.dirname(fileURLToPath(import.meta.url));
 
 export const config = {
@@ -8,7 +10,7 @@ export const config = {
   host: process.env.HOST ?? '0.0.0.0',
   databaseUrl: process.env.DATABASE_URL ?? 'postgres://helion@localhost:5433/helion',
   // Used to encrypt provider keys and integration tokens at rest. Set it in production.
-  appSecret: process.env.APP_SECRET ?? 'dev-only-insecure-secret-change-me',
+  appSecret: process.env.APP_SECRET ?? DEFAULT_APP_SECRET,
   publicUrl: process.env.PUBLIC_URL ?? 'http://localhost:5173',
   secureCookies: process.env.NODE_ENV === 'production',
   toolkitDir: process.env.TOOLKIT_DIR ?? path.resolve(here, '../../../toolkit'),
@@ -24,3 +26,14 @@ export const config = {
   allowLocalRepos: process.env.ALLOW_LOCAL_REPOS === 'true',
   runnerScript: path.resolve(here, '../runner/helion-runner.mjs'),
 };
+
+// Base URLs of GitHub for the GitHub App. Read at call time so tests (and operators) can point them elsewhere.
+export const githubUrl = () => (process.env.GITHUB_URL || 'https://github.com').replace(/\/+$/, '');
+export const githubApiUrl = () => (process.env.GITHUB_API_URL || 'https://api.github.com').replace(/\/+$/, '');
+
+/** The GitHub App holds a private key, so it is never encrypted with the built-in development secret in production. */
+export function assertAppSecretSet() {
+  if (process.env.NODE_ENV === 'production' && (config.appSecret.trim() === '' || config.appSecret === DEFAULT_APP_SECRET)) {
+    throw Object.assign(new Error('Set APP_SECRET before using the GitHub App'), { statusCode: 400 });
+  }
+}

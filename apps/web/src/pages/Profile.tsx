@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { Copy, KeyRound, Trash2 } from 'lucide-react';
+import { Copy, GitBranch, KeyRound, Trash2 } from 'lucide-react';
+import { Link } from 'react-router';
 import { api } from '../lib/api.ts';
 import { queryClient } from '../lib/query.ts';
 import { useMe } from '../lib/hooks.ts';
@@ -47,6 +48,13 @@ export function ProfilePage() {
             ))}
           </ul>
         </section>
+        {me.data?.user?.is_admin && (
+          <section className="card mt-4 p-4 sm:p-5">
+            <h2 className="mb-1 flex items-center gap-2 font-semibold"><GitBranch size={16} />Admin</h2>
+            <p className="text-sm text-stone-600">Instance admins set up the GitHub App once, so project admins can connect repositories without tokens.</p>
+            <Link to="/admin/github-app" className="btn mt-3 inline-flex">Admin › GitHub App</Link>
+          </section>
+        )}
       </main>
     </div>
   );
