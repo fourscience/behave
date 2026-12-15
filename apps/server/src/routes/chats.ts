@@ -1,5 +1,5 @@
 // Workspace chats: start a conversation with the elephant in a project, not about one work item,
-// and let it propose new horizons, arcs and days or doc changes that you apply.
+// and let it propose new horizons, arcs and rays or doc changes that you apply.
 // A chat is personal: only the person who started it sees it.
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';

@@ -41,7 +41,7 @@ const FIELDS: Record<SourceKind, KindDef> = {
   confluence: {
     label: 'Confluence space', secret: 'API token', purposes: ['context'],
     fields: [['base_url', 'Site URL (https://you.atlassian.net)'], ['email', 'Account email'], ['space_key', 'Space key (optional: limits search)']],
-    help: 'Where specs and plans are written. Attach pages to a horizon, arc or day so agents read them, or import one as a Helion doc.',
+    help: 'Where specs and plans are written. Attach pages to a horizon, arc or ray so agents read them, or import one as a Helion doc.',
     selfHosted: {
       secret: 'Personal access token',
       fields: [['base_url', 'Base URL, with any context path (https://wiki.example.com/confluence)'], ['space_key', 'Space key (optional: limits search)']],
@@ -92,7 +92,7 @@ export function IntegrationsPage() {
       <section>
         <h2 className="label flex items-center gap-1"><BookOpen size={13} />Project references: read by agents on every item</h2>
         <div className="card divide-y divide-stone-100">
-          {(data.data?.references ?? []).length === 0 && <p className="p-4 text-sm text-stone-500">Pages every agent should know: the architecture overview, the domain model, the API conventions. Attach references to a single horizon, arc or day on its Links tab instead.</p>}
+          {(data.data?.references ?? []).length === 0 && <p className="p-4 text-sm text-stone-500">Pages every agent should know: the architecture overview, the domain model, the API conventions. Attach references to a single horizon, arc or ray on its Links tab instead.</p>}
           {data.data?.references.map((l) => <ReferenceRow key={l.id} l={{ ...l, source: l.source_id ? byName.get(l.source_id) ?? null : null }} canEdit={canEdit} invalidate={inv} />)}
         </div>
         {canEdit && sources.length > 0 && <div className="card mt-3 p-4"><ReferencePicker sources={sources} onAttach={(b) => attach.mutate(b)} pending={attach.isPending} error={attach.error} /></div>}

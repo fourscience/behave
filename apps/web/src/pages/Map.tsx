@@ -28,7 +28,7 @@ export function MapPage() {
   return (
     <div className="mx-auto max-w-6xl p-4 sm:p-6">
       <PageHeader title="Map"
-        subtitle="Horizon › Arc › Day › Slice › Spark. Read it top-down to see where a goal stands, bottom-up to see why each piece of work exists."
+        subtitle="Horizon › Arc › Ray › Slice › Spark. Read it top-down to see where a goal stands, bottom-up to see why each piece of work exists."
         actions={canEdit && <button className="btn btn-primary" onClick={() => setAdding({ level: 'horizon' })}><Plus size={14} />New horizon</button>} />
       <div className="mb-3 flex flex-wrap items-center gap-4">
         <div className="w-64"><Tabs<View> value={view} onChange={setView} tabs={[{ id: 'down', label: 'Top-down' }, { id: 'up', label: 'Bottom-up' }]} /></div>

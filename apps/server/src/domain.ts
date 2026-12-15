@@ -33,7 +33,7 @@ export const ROLE_SUGGESTIONS: RoleDef[] = [
 export const AGENTS = ['elephant', 'scout', 'builder', 'goldfish', 'scribe'] as const;
 export type AgentName = (typeof AGENTS)[number];
 
-// Sunrise -> Morning -> Noon -> Sunset -> Midnight: a work item's day, from idea to learning.
+// Sunrise -> Morning -> Noon -> Sunset -> Midnight: a work item's whole life, from idea to learning, at every level.
 // Noon is a loop: build, verify, and iterate back to build until a human accepts it.
 export const PHASES = [
   { key: 'sunrise', label: 'Sunrise', blurb: 'Discover and shape: is it worth doing?', stages: ['discover', 'shape'] },
@@ -48,18 +48,18 @@ export const PHASES = [
 export const LEVELS = [
 // Every level but a spark lives its own sunrise to midnight; only the scope and the grain differ.
 // plan: the doc that lists the children; "Create <children>" turns it into items one level down.
-  { key: 'horizon', label: 'Horizon', blurb: 'Why: a demand or outcome worth pursuing. Its day spans quarters: bet, map arcs, deliver, measure.', flow: true, defaultFlow: 'flow-horizon', plan: 'arcs.md' },
-  { key: 'arc', label: 'Arc', blurb: 'A body of work toward a horizon. Its day spans weeks: pitch, plan days, deliver, measure.', flow: true, defaultFlow: 'flow-arc', plan: 'days.md' },
-  { key: 'day', label: 'Day', blurb: 'One shippable change that lives a full day: sunrise to midnight.', flow: true, defaultFlow: 'flow-lite', plan: 'slices.md' },
-  { key: 'slice', label: 'Slice', blurb: 'A thin end-to-end piece of a day; one fresh builder session.', flow: true, defaultFlow: 'flow-lite', plan: '' },
-  { key: 'spark', label: 'Spark', blurb: 'A small to-do inside a slice or day. A checkbox, no flow.', flow: false, defaultFlow: 'none', plan: '' },
+  { key: 'horizon', label: 'Horizon', blurb: 'Why: a demand or outcome worth pursuing. Its sunrise to midnight spans quarters: bet, map arcs, deliver, measure.', flow: true, defaultFlow: 'flow-horizon', plan: 'arcs.md' },
+  { key: 'arc', label: 'Arc', blurb: 'A body of work toward a horizon. Its sunrise to midnight spans weeks: pitch, plan rays, deliver, measure.', flow: true, defaultFlow: 'flow-arc', plan: 'rays.md' },
+  { key: 'ray', label: 'Ray', blurb: 'One shippable change toward an arc or horizon. Its sunrise to midnight spans days.', flow: true, defaultFlow: 'flow-lite', plan: 'slices.md' },
+  { key: 'slice', label: 'Slice', blurb: 'A thin end-to-end piece of a ray; one fresh builder session. Its sunrise to midnight spans hours.', flow: true, defaultFlow: 'flow-lite', plan: '' },
+  { key: 'spark', label: 'Spark', blurb: 'A small to-do inside a slice or ray. A checkbox, no flow.', flow: false, defaultFlow: 'none', plan: '' },
 ] as const;
 export type Level = (typeof LEVELS)[number]['key'];
 export const LEVEL_KEYS = LEVELS.map((l) => l.key) as Level[];
 export const levelIndex = (l: string) => LEVEL_KEYS.indexOf(l as Level);
 export const hasFlow = (l: string) => LEVELS.find((x) => x.key === l)?.flow ?? true;
 /** The level a new child gets by default. */
-export const childLevel = (parent: string): Level => ({ horizon: 'arc', arc: 'day', day: 'slice', slice: 'spark', spark: 'spark' } as Record<string, Level>)[parent] ?? 'day';
+export const childLevel = (parent: string): Level => ({ horizon: 'arc', arc: 'ray', ray: 'slice', slice: 'spark', spark: 'spark' } as Record<string, Level>)[parent] ?? 'ray';
 export const NO_FLOW: FlowDef = { key: 'none', name: 'No flow (roll up)', tier: 'lite', when: 'Moves with its children: as far along as the least advanced one. Sparks always roll up.', steps: [] };
 export const levelDef = (l: string) => LEVELS.find((x) => x.key === l) ?? LEVELS[2];
 
@@ -154,16 +154,16 @@ export const BUILTIN_FLOWS: FlowDef[] = [
     key: 'flow-arc',
     name: 'Arc',
     tier: 'standard',
-    when: 'A body of work toward a horizon, delivered as several days.',
+    when: 'A body of work toward a horizon, delivered as several rays.',
     steps: [
       { id: 'shape', stage: 'shape', title: 'Shape the arc (appetite, no-gos)', kind: 'skill', owners: ['po', 'dev'], skill: 'shape-pitch', agent: 'elephant', artifact: 'arc.md' },
       { id: 'review-arc', stage: 'shape', title: 'Goldfish critique the arc', kind: 'review', owners: ['po', 'qa'], skill: 'goldfish-review', agent: 'goldfish', modes: ['explain', 'critique'], reviews: ['arc.md'], artifact: 'review/arc.md' },
       { id: 'g1', stage: 'shape', title: 'G1 Bet', kind: 'gate', owners: ['po'], gate: { key: 'G1', signers: ['po'], optionalSigners: ['pm', 'dev'], evidence: ['arc.md', 'review/arc.md'], review: 'review-arc' } },
       { id: 'map', stage: 'specify', title: 'Story map', kind: 'skill', owners: ['ba', 'ux'], skill: 'map-stories', agent: 'elephant', artifact: 'story-map.md', optional: true },
-      { id: 'days', stage: 'plan', title: 'Plan the days', kind: 'skill', owners: ['po', 'dev', 'ba'], skill: 'slice-work', agent: 'elephant', artifact: 'days.md', hint: 'One "## Day title" per shippable change. Then "Create days".' },
-      { id: 'g2', stage: 'plan', title: 'G2 Ready', kind: 'gate', owners: ['po', 'dev'], gate: { key: 'G2', signers: ['po', 'dev'], optionalSigners: ['qa', 'ba'], evidence: ['arc.md', 'days.md'] } },
-      { id: 'build', stage: 'build', title: 'Deliver the days', kind: 'build', owners: ['dev'], hint: 'Done when every day under it is done.' },
-      { id: 'verify', stage: 'verify', title: 'Goldfish verify against the arc', kind: 'review', owners: ['qa', 'po'], skill: 'goldfish-review', agent: 'goldfish', modes: ['verify'], reviews: ['arc.md', 'days.md'], artifact: 'review/verify.md' },
+      { id: 'rays', stage: 'plan', title: 'Plan the rays', kind: 'skill', owners: ['po', 'dev', 'ba'], skill: 'slice-work', agent: 'elephant', artifact: 'rays.md', hint: 'One "## Ray title" per shippable change. Then "Create rays".' },
+      { id: 'g2', stage: 'plan', title: 'G2 Ready', kind: 'gate', owners: ['po', 'dev'], gate: { key: 'G2', signers: ['po', 'dev'], optionalSigners: ['qa', 'ba'], evidence: ['arc.md', 'rays.md'] } },
+      { id: 'build', stage: 'build', title: 'Deliver the rays', kind: 'build', owners: ['dev'], hint: 'Done when every ray under it is done.' },
+      { id: 'verify', stage: 'verify', title: 'Goldfish verify against the arc', kind: 'review', owners: ['qa', 'po'], skill: 'goldfish-review', agent: 'goldfish', modes: ['verify'], reviews: ['arc.md', 'rays.md'], artifact: 'review/verify.md' },
       { id: 'accept', stage: 'verify', title: 'Accepted', kind: 'gate', owners: ['po'], gate: { key: 'accept', signers: ['po'], optionalSigners: ['dev', 'qa'], evidence: ['review/verify.md'], review: 'verify' } },
       { id: 'rollout', stage: 'release', title: 'Plan the rollout', kind: 'skill', owners: ['dev'], skill: 'plan-rollout', agent: 'elephant', artifact: 'rollout.md', optional: true },
       { id: 'outcome', stage: 'learn', title: 'Measure the outcome', kind: 'skill', owners: ['po'], skill: 'measure-outcome', agent: 'elephant', artifact: 'outcome.md' },

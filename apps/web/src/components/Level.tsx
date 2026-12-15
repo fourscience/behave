@@ -2,7 +2,7 @@ import { LEVEL_STYLE } from '../lib/hierarchy.ts';
 import type { LevelKey } from '../lib/types.ts';
 
 export function LevelChip({ level, short }: { level: LevelKey; short?: boolean }) {
-  const s = LEVEL_STYLE[level] ?? LEVEL_STYLE.day;
+  const s = LEVEL_STYLE[level] ?? LEVEL_STYLE.ray;
   return <span className={`chip ${s.chip}`} title={s.label}><s.icon size={11} />{!short && s.label}</span>;
 }
 
