@@ -360,6 +360,18 @@ describe('helion core loop', () => {
     expect(md).toContain('[x] Agree names');
   });
 
+  it('sources: a Data Center Jira needs no account email; a Cloud one still does', async () => {
+    const add = (config: Record<string, string>) => call('po', 'POST', '/api/projects/HEL/sources', { kind: 'jira', name: 'jira-dc', purposes: ['context'], config, secret: 't' });
+    expect((await add({ base_url: 'https://acme.atlassian.net', project_key: 'SHOP' })).status).toBe(400);
+    const dc = await add({ hosting: 'datacenter', base_url: 'https://jira.acme.test', project_key: 'SHOP' });
+    expect(dc.status).toBe(200);
+    expect((await add({ hosting: 'dc', base_url: 'https://jira.acme.test', project_key: 'SHOP' })).status).toBe(400);
+    const put = (config: Record<string, string>) => call('po', 'PUT', `/api/projects/HEL/sources/${dc.body.id}`, { kind: 'jira', name: 'jira-dc', purposes: ['context'], config });
+    expect((await put({ base_url: 'https://jira.acme.test', project_key: 'SHOP' })).status).toBe(400);
+    expect((await put({ hosting: 'datacenter', base_url: 'https://jira.acme.test/', project_key: 'SHOP' })).status).toBe(200);
+    expect((await call('po', 'DELETE', `/api/projects/HEL/sources/${dc.body.id}`)).status).toBe(200);
+  });
+
   it('sources: many repos and a wiki; references reach agents (not the goldfish) and import as docs', async () => {
     const add = (body: object) => call('po', 'POST', '/api/projects/HEL/sources', body);
     expect((await add({ kind: 'github', name: 'backend', purposes: ['context', 'work'], config: { owner: 'acme', repo: 'api' }, secret: 't' })).status).toBe(200);

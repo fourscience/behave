@@ -188,14 +188,19 @@ export function verifyGithubSignature(secret: string, raw: string, signature: st
   return expected.length === signature.length && crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(signature));
 }
 
-// ---------- Jira (Cloud REST v3) ----------
+/** Self-hosted Atlassian (Data Center or Server): config.hosting = 'datacenter'. Cloud is the default. */
+export const isDataCenter = (i: { config: Record<string, string> }) => i.config.hosting === 'datacenter';
+
+// ---------- Jira (Cloud REST v3; Data Center REST v2 with a personal access token) ----------
 const jira = (i: Integration & { token?: string }) => {
-  const base = i.config.base_url.replace(/\/$/, '');
-  const headers = { authorization: 'Basic ' + Buffer.from(`${i.config.email}:${i.token}`).toString('base64') };
+  const base = i.config.base_url.replace(/\/+$/, '');
+  const dc = isDataCenter(i);
+  const headers = { authorization: dc ? `Bearer ${i.token}` : 'Basic ' + Buffer.from(`${i.config.email}:${i.token}`).toString('base64') };
+  const api = dc ? '/rest/api/2' : '/rest/api/3';
   return {
-    base,
-    get: (p: string) => call(`${base}${p}`, { headers }),
-    post: (p: string, body: unknown) => call(`${base}${p}`, { method: 'POST', headers, body: JSON.stringify(body) }),
+    base, dc,
+    get: (p: string) => call(`${base}${api}${p}`, { headers }),
+    post: (p: string, body: unknown) => call(`${base}${api}${p}`, { method: 'POST', headers, body: JSON.stringify(body) }),
   };
 };
 const adf = (text: string) => ({
@@ -205,30 +210,33 @@ const adf = (text: string) => ({
 
 export const jiraApi = {
   async test(i: Integration & { token?: string }) {
-    const me = await jira(i).get('/rest/api/3/myself');
-    const p = await jira(i).get(`/rest/api/3/project/${i.config.project_key}`);
+    const me = await jira(i).get('/myself');
+    const p = await jira(i).get(`/project/${i.config.project_key}`);
     return `Connected as ${me.displayName} to ${p.name}`;
   },
   async createIssue(i: Integration & { token?: string }, title: string, body: string, parentKey?: string): Promise<Remote> {
-    const r = await jira(i).post('/rest/api/3/issue', {
+    const api = jira(i);
+    const r = await api.post('/issue', {
       fields: {
         project: { key: i.config.project_key },
         summary: title.slice(0, 250),
         issuetype: { name: i.config.issue_type || 'Task' },
-        description: adf(body),
+        // Data Center keeps the text as is (rendered as wiki markup); its text fields stop at 32,767 characters.
+        description: api.dc ? body.slice(0, 32_000) : adf(body),
         ...(parentKey && i.config.subtasks === 'true' ? { parent: { key: parentKey } } : {}),
       },
     });
-    return { external_id: r.key, url: `${jira(i).base}/browse/${r.key}`, title, state: 'To Do' };
+    return { external_id: r.key, url: `${api.base}/browse/${r.key}`, title, state: 'To Do' };
   },
   async getIssue(i: Integration & { token?: string }, key: string): Promise<Remote> {
-    const r = await jira(i).get(`/rest/api/3/issue/${key}?fields=summary,status,description`);
-    const text = adfText(r.fields.description).trim();
+    const r = await jira(i).get(`/issue/${key}?fields=summary,status,description`);
+    const d = r.fields.description;
+    const text = (typeof d === 'string' ? d : adfText(d)).trim();
     return { external_id: r.key, url: `${jira(i).base}/browse/${r.key}`, title: r.fields.summary, state: r.fields.status?.name ?? '', content: `# ${r.key}: ${r.fields.summary}\n\nStatus: ${r.fields.status?.name ?? '?'}\n\n${text}\n` };
   },
   async search(i: Source, q: string): Promise<Remote[]> {
     const jql = `project = "${i.config.project_key}" AND text ~ "${q.replace(/"/g, '')}" ORDER BY updated DESC`;
-    const r = await jira(i).get(`/rest/api/3/search/jql?maxResults=10&fields=summary,status&jql=${encodeURIComponent(jql)}`);
+    const r = await jira(i).get(`${jira(i).dc ? '/search' : '/search/jql'}?maxResults=10&fields=summary,status&jql=${encodeURIComponent(jql)}`);
     return (r.issues as { key: string; fields: { summary: string; status?: { name: string } } }[]).map((x) => ({ external_id: x.key, url: `${jira(i).base}/browse/${x.key}`, title: x.fields.summary, state: x.fields.status?.name ?? '' }));
   },
 };
@@ -242,11 +250,13 @@ export function adfText(node: unknown): string {
   return ['paragraph', 'heading', 'listItem', 'codeBlock', 'blockquote'].includes(n.type ?? '') ? inner + '\n\n' : inner;
 }
 
-// ---------- Confluence (Cloud REST; Data Center works with a personal access token and no email) ----------
+// ---------- Confluence (Cloud REST under /wiki; Data Center at its own base URL with a personal access token) ----------
 const conf = (i: Source) => {
-  const base = i.config.base_url.replace(/\/+$/, '').replace(/\/wiki$/, '');
-  const headers = { authorization: i.config.email ? 'Basic ' + Buffer.from(`${i.config.email}:${i.token}`).toString('base64') : `Bearer ${i.token}` };
-  return { base, get: (p: string) => call(`${base}/wiki${p}`, { headers }) };
+  const site = i.config.base_url.replace(/\/+$/, '');
+  // Cloud serves Confluence under /wiki; Data Center lives wherever it was installed (/, /confluence...).
+  const root = isDataCenter(i) ? site : `${site.replace(/\/wiki$/, '')}/wiki`;
+  const headers = { authorization: i.config.email && !isDataCenter(i) ? 'Basic ' + Buffer.from(`${i.config.email}:${i.token}`).toString('base64') : `Bearer ${i.token}` };
+  return { root, get: (p: string) => call(`${root}${p}`, { headers }) };
 };
 
 const turndown = new TurndownService({ headingStyle: 'atx', codeBlockStyle: 'fenced', bulletListMarker: '-' });
@@ -282,7 +292,7 @@ export const confluence = {
     if (!/^\d+$/.test(id)) throw httpError(400, 'Give a Confluence page id or a page URL');
     const p = await conf(i).get(`/rest/api/content/${id}?expand=body.storage,version,space`);
     return {
-      external_id: String(p.id), url: `${conf(i).base}/wiki${p._links?.webui ?? `/pages/viewpage.action?pageId=${p.id}`}`, title: p.title,
+      external_id: String(p.id), url: `${conf(i).root}${p._links?.webui ?? `/pages/viewpage.action?pageId=${p.id}`}`, title: p.title,
       state: `v${p.version?.number ?? '?'}`, meta: { version: p.version?.number, space: p.space?.key },
       content: `# ${p.title}\n\n${confluenceToMarkdown(p.body?.storage?.value ?? '')}`,
     };
@@ -290,7 +300,7 @@ export const confluence = {
   async search(i: Source, q: string): Promise<Remote[]> {
     const cql = `type=page AND (title ~ "${q.replace(/"/g, '')}" OR text ~ "${q.replace(/"/g, '')}")${i.config.space_key ? ` AND space="${i.config.space_key}"` : ''}`;
     const r = await conf(i).get(`/rest/api/content/search?limit=10&cql=${encodeURIComponent(cql)}`);
-    return (r.results as { id: string; title: string; _links: { webui: string } }[]).map((p) => ({ external_id: p.id, url: `${conf(i).base}/wiki${p._links.webui}`, title: p.title, state: '' }));
+    return (r.results as { id: string; title: string; _links: { webui: string } }[]).map((p) => ({ external_id: p.id, url: `${conf(i).root}${p._links.webui}`, title: p.title, state: '' }));
   },
 };
 

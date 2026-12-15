@@ -14,6 +14,11 @@ import { getWorkItem } from '../workitems.ts';
 
 const KINDS = ['github', 'jira', 'bitbucket', 'confluence'] as const;
 const REQUIRED: Record<Kind, string[]> = { github: ['owner', 'repo'], jira: ['base_url', 'email', 'project_key'], bitbucket: ['workspace', 'repo_slug'], confluence: ['base_url'] };
+/** Data Center Jira signs in with a personal access token alone, so it needs no account email. */
+const required = (kind: Kind, config: Record<string, string>) => {
+  if (config.hosting && config.hosting !== 'datacenter') throw httpError(400, `hosting is "datacenter" for self-hosted, or left out for Cloud`);
+  return kind === 'jira' && config.hosting === 'datacenter' ? REQUIRED.jira.filter((f) => f !== 'email') : REQUIRED[kind];
+};
 const PURPOSES = z.array(z.enum(['context', 'work', 'tracker'])).min(1);
 const WORK_KINDS = ['github_pr', 'github_issue', 'bitbucket_pr', 'bitbucket_issue'];
 const MAX_REF = 200_000;
@@ -97,7 +102,7 @@ export function integrationRoutes(app: FastifyInstance) {
     const pid = await projectIdFromKey((req.params as { key: string }).key);
     const { user } = await requireProject(req, pid, 'admin');
     const body = sourceBody.parse(req.body);
-    for (const f of REQUIRED[body.kind]) if (!body.config[f]) throw httpError(400, `${body.kind} needs ${f}`);
+    for (const f of required(body.kind, body.config)) if (!body.config[f]) throw httpError(400, `${body.kind} needs ${f}`);
     const [dupe] = await sql`select 1 from integrations where project_id = ${pid} and name = ${body.name}`;
     if (dupe) throw httpError(409, `A source named ${body.name} exists`);
     const [s] = await sql`
@@ -116,7 +121,7 @@ export function integrationRoutes(app: FastifyInstance) {
     const body = sourceBody.omit({ kind: true }).parse(req.body);
     const [cur] = await sql`select kind, name from integrations where project_id = ${pid} and id = ${id}`;
     if (!cur) throw httpError(404, 'Source not found');
-    for (const f of REQUIRED[cur.kind as Kind]) if (!body.config[f]) throw httpError(400, `${cur.kind} needs ${f}`);
+    for (const f of required(cur.kind as Kind, body.config)) if (!body.config[f]) throw httpError(400, `${cur.kind} needs ${f}`);
     const [s] = await sql`
       update integrations set name = ${body.name}, purposes = ${body.purposes}, notes = ${body.notes}, config = ${sql.json(body.config)},
         secret_enc = coalesce(${body.secret ? encrypt(body.secret) : null}, secret_enc)
