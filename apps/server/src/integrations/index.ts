@@ -40,7 +40,7 @@ export async function listSources(projectId: string) {
 
 /** One line per source, for agents and harnesses. */
 export function describeSource(s: { kind: Kind; name: string; purposes: string[]; notes: string; config: Record<string, string> }) {
-  const where = s.kind === 'github' ? `GitHub ${s.config.owner}/${s.config.repo}` : s.kind === 'bitbucket' ? `Bitbucket ${s.config.workspace}/${s.config.repo_slug}`
+  const where = s.kind === 'github' ? `GitHub ${s.config.owner}/${s.config.repo}` : s.kind === 'bitbucket' ? (isDataCenter(s) ? `Bitbucket Data Center ${s.config.project_key}/${s.config.repo_slug}` : `Bitbucket ${s.config.workspace}/${s.config.repo_slug}`)
     : s.kind === 'jira' ? `Jira project ${s.config.project_key}` : `Confluence${s.config.space_key ? ` space ${s.config.space_key}` : ''}`;
   return `${s.name}: ${where} (${s.purposes.join(', ')})${s.notes ? ` - ${s.notes}` : ''}`;
 }
@@ -188,14 +188,19 @@ export function verifyGithubSignature(secret: string, raw: string, signature: st
   return expected.length === signature.length && crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(signature));
 }
 
-// ---------- Jira (Cloud REST v3) ----------
+/** Self-hosted Atlassian (Data Center or Server): config.hosting = 'datacenter'. Cloud is the default. */
+export const isDataCenter = (i: { config: Record<string, string> }) => i.config.hosting === 'datacenter';
+
+// ---------- Jira (Cloud REST v3; Data Center REST v2 with a personal access token) ----------
 const jira = (i: Integration & { token?: string }) => {
-  const base = i.config.base_url.replace(/\/$/, '');
-  const headers = { authorization: 'Basic ' + Buffer.from(`${i.config.email}:${i.token}`).toString('base64') };
+  const base = i.config.base_url.replace(/\/+$/, '');
+  const dc = isDataCenter(i);
+  const headers = { authorization: dc ? `Bearer ${i.token}` : 'Basic ' + Buffer.from(`${i.config.email}:${i.token}`).toString('base64') };
+  const api = dc ? '/rest/api/2' : '/rest/api/3';
   return {
-    base,
-    get: (p: string) => call(`${base}${p}`, { headers }),
-    post: (p: string, body: unknown) => call(`${base}${p}`, { method: 'POST', headers, body: JSON.stringify(body) }),
+    base, dc,
+    get: (p: string) => call(`${base}${api}${p}`, { headers }),
+    post: (p: string, body: unknown) => call(`${base}${api}${p}`, { method: 'POST', headers, body: JSON.stringify(body) }),
   };
 };
 const adf = (text: string) => ({
@@ -205,30 +210,33 @@ const adf = (text: string) => ({
 
 export const jiraApi = {
   async test(i: Integration & { token?: string }) {
-    const me = await jira(i).get('/rest/api/3/myself');
-    const p = await jira(i).get(`/rest/api/3/project/${i.config.project_key}`);
+    const me = await jira(i).get('/myself');
+    const p = await jira(i).get(`/project/${i.config.project_key}`);
     return `Connected as ${me.displayName} to ${p.name}`;
   },
   async createIssue(i: Integration & { token?: string }, title: string, body: string, parentKey?: string): Promise<Remote> {
-    const r = await jira(i).post('/rest/api/3/issue', {
+    const api = jira(i);
+    const r = await api.post('/issue', {
       fields: {
         project: { key: i.config.project_key },
         summary: title.slice(0, 250),
         issuetype: { name: i.config.issue_type || 'Task' },
-        description: adf(body),
+        // Data Center keeps the text as is (rendered as wiki markup); its text fields stop at 32,767 characters.
+        description: api.dc ? body.slice(0, 32_000) : adf(body),
         ...(parentKey && i.config.subtasks === 'true' ? { parent: { key: parentKey } } : {}),
       },
     });
-    return { external_id: r.key, url: `${jira(i).base}/browse/${r.key}`, title, state: 'To Do' };
+    return { external_id: r.key, url: `${api.base}/browse/${r.key}`, title, state: 'To Do' };
   },
   async getIssue(i: Integration & { token?: string }, key: string): Promise<Remote> {
-    const r = await jira(i).get(`/rest/api/3/issue/${key}?fields=summary,status,description`);
-    const text = adfText(r.fields.description).trim();
+    const r = await jira(i).get(`/issue/${key}?fields=summary,status,description`);
+    const d = r.fields.description;
+    const text = (typeof d === 'string' ? d : adfText(d)).trim();
     return { external_id: r.key, url: `${jira(i).base}/browse/${r.key}`, title: r.fields.summary, state: r.fields.status?.name ?? '', content: `# ${r.key}: ${r.fields.summary}\n\nStatus: ${r.fields.status?.name ?? '?'}\n\n${text}\n` };
   },
   async search(i: Source, q: string): Promise<Remote[]> {
     const jql = `project = "${i.config.project_key}" AND text ~ "${q.replace(/"/g, '')}" ORDER BY updated DESC`;
-    const r = await jira(i).get(`/rest/api/3/search/jql?maxResults=10&fields=summary,status&jql=${encodeURIComponent(jql)}`);
+    const r = await jira(i).get(`${jira(i).dc ? '/search' : '/search/jql'}?maxResults=10&fields=summary,status&jql=${encodeURIComponent(jql)}`);
     return (r.issues as { key: string; fields: { summary: string; status?: { name: string } } }[]).map((x) => ({ external_id: x.key, url: `${jira(i).base}/browse/${x.key}`, title: x.fields.summary, state: x.fields.status?.name ?? '' }));
   },
 };
@@ -242,11 +250,13 @@ export function adfText(node: unknown): string {
   return ['paragraph', 'heading', 'listItem', 'codeBlock', 'blockquote'].includes(n.type ?? '') ? inner + '\n\n' : inner;
 }
 
-// ---------- Confluence (Cloud REST; Data Center works with a personal access token and no email) ----------
+// ---------- Confluence (Cloud REST under /wiki; Data Center at its own base URL with a personal access token) ----------
 const conf = (i: Source) => {
-  const base = i.config.base_url.replace(/\/+$/, '').replace(/\/wiki$/, '');
-  const headers = { authorization: i.config.email ? 'Basic ' + Buffer.from(`${i.config.email}:${i.token}`).toString('base64') : `Bearer ${i.token}` };
-  return { base, get: (p: string) => call(`${base}/wiki${p}`, { headers }) };
+  const site = i.config.base_url.replace(/\/+$/, '');
+  // Cloud serves Confluence under /wiki; Data Center lives wherever it was installed (/, /confluence...).
+  const root = isDataCenter(i) ? site : `${site.replace(/\/wiki$/, '')}/wiki`;
+  const headers = { authorization: i.config.email && !isDataCenter(i) ? 'Basic ' + Buffer.from(`${i.config.email}:${i.token}`).toString('base64') : `Bearer ${i.token}` };
+  return { root, get: (p: string) => call(`${root}${p}`, { headers }) };
 };
 
 const turndown = new TurndownService({ headingStyle: 'atx', codeBlockStyle: 'fenced', bulletListMarker: '-' });
@@ -282,7 +292,7 @@ export const confluence = {
     if (!/^\d+$/.test(id)) throw httpError(400, 'Give a Confluence page id or a page URL');
     const p = await conf(i).get(`/rest/api/content/${id}?expand=body.storage,version,space`);
     return {
-      external_id: String(p.id), url: `${conf(i).base}/wiki${p._links?.webui ?? `/pages/viewpage.action?pageId=${p.id}`}`, title: p.title,
+      external_id: String(p.id), url: `${conf(i).root}${p._links?.webui ?? `/pages/viewpage.action?pageId=${p.id}`}`, title: p.title,
       state: `v${p.version?.number ?? '?'}`, meta: { version: p.version?.number, space: p.space?.key },
       content: `# ${p.title}\n\n${confluenceToMarkdown(p.body?.storage?.value ?? '')}`,
     };
@@ -290,7 +300,7 @@ export const confluence = {
   async search(i: Source, q: string): Promise<Remote[]> {
     const cql = `type=page AND (title ~ "${q.replace(/"/g, '')}" OR text ~ "${q.replace(/"/g, '')}")${i.config.space_key ? ` AND space="${i.config.space_key}"` : ''}`;
     const r = await conf(i).get(`/rest/api/content/search?limit=10&cql=${encodeURIComponent(cql)}`);
-    return (r.results as { id: string; title: string; _links: { webui: string } }[]).map((p) => ({ external_id: p.id, url: `${conf(i).base}/wiki${p._links.webui}`, title: p.title, state: '' }));
+    return (r.results as { id: string; title: string; _links: { webui: string } }[]).map((p) => ({ external_id: p.id, url: `${conf(i).root}${p._links.webui}`, title: p.title, state: '' }));
   },
 };
 
@@ -306,25 +316,79 @@ const bb = (i: Integration & { token?: string }) => {
   };
 };
 
+// ---------- Bitbucket Data Center / Server (REST 1.0, self-hosted) ----------
+const bbdc = (i: Integration & { token?: string }) => {
+  const site = i.config.base_url.replace(/\/+$/, '');
+  const repoPath = `/projects/${encodeURIComponent(i.config.project_key)}/repos/${encodeURIComponent(i.config.repo_slug)}`;
+  const headers = i.config.username
+    ? { authorization: 'Basic ' + Buffer.from(`${i.config.username}:${i.token}`).toString('base64') }
+    : { authorization: `Bearer ${i.token}` };
+  return {
+    site, repoPath,
+    /** REST calls under /rest/api/1.0/projects/{key}/repos/{slug}. */
+    get: (p: string, accept?: string) => call(`${site}/rest/api/1.0${repoPath}${p}`, { headers, accept }),
+    /** Non-REST pages under the repository (raw files). A redirect means a login page, not the file, so it fails. */
+    page: (p: string, accept?: string) => call(`${site}${repoPath}${p}`, { headers, accept, redirect: 'error' }),
+  };
+};
+type DcPR = { id: number; title: string; state: string; fromRef?: { displayId: string }; links?: { self?: { href: string }[] } };
+const dcPR = (i: Source | (Integration & { token?: string }), p: DcPR): Remote => ({
+  external_id: String(p.id), url: p.links?.self?.[0]?.href ?? `${bbdc(i).site}${bbdc(i).repoPath}/pull-requests/${p.id}`,
+  title: p.title, state: p.state, meta: { branch: p.fromRef?.displayId },
+});
+const pathOf = (path: string) => path.replace(/^\/+/, '').split('/').map(encodeURIComponent).join('/');
+
+const bitbucketDC = {
+  async test(i: Integration & { token?: string }) {
+    const r = await bbdc(i).get('');
+    return `Connected to ${r.project?.key ?? i.config.project_key}/${r.slug}`;
+  },
+  async listPRs(i: Integration & { token?: string }): Promise<Remote[]> {
+    const r = await bbdc(i).get('/pull-requests?state=OPEN&limit=50');
+    return (r.values as DcPR[]).map((p) => dcPR(i, p));
+  },
+  getPR: async (i: Integration & { token?: string }, id: string) => dcPR(i, await bbdc(i).get(`/pull-requests/${encodeURIComponent(id)}`)),
+  diff: (i: Integration & { token?: string }, id: string) => bbdc(i).get(`/pull-requests/${encodeURIComponent(id)}.diff`, 'text/plain') as Promise<string>,
+  /** The default branch: /default-branch on 7.x and later, /branches/default on older servers. */
+  async defaultBranch(i: Source): Promise<string> {
+    const b = await bbdc(i).get('/default-branch').catch(() => bbdc(i).get('/branches/default'));
+    return b.displayId || 'master';
+  },
+  /** at: a ref from a pasted URL (refs/heads/feature, a tag or a commit); else the base branch or the default one. */
+  async readFile(i: Source, path: string, at?: string): Promise<Remote> {
+    const clean = path.replace(/^\/+/, '');
+    const ref = at || `refs/heads/${i.config.base_branch || await bitbucketDC.defaultBranch(i)}`;
+    const q = `?at=${encodeURIComponent(ref)}`;
+    const content = await bbdc(i).page(`/raw/${pathOf(clean)}${q}`, 'text/plain') as string;
+    return { external_id: clean, url: `${bbdc(i).site}${bbdc(i).repoPath}/browse/${pathOf(clean)}${q}`, title: clean, state: '', content };
+  },
+};
+
 export const bitbucket = {
   async test(i: Integration & { token?: string }) {
+    if (isDataCenter(i)) return bitbucketDC.test(i);
     const r = await bb(i).get('');
     return `Connected to ${r.full_name}`;
   },
   async createIssue(i: Integration & { token?: string }, title: string, body: string): Promise<Remote> {
+    if (isDataCenter(i)) throw httpError(400, `Source ${i.name}: self-hosted Bitbucket has no issue tracker; push work items to Jira instead`);
     const r = await bb(i).post('/issues', { title, content: { raw: body }, kind: 'task' });
     return { external_id: String(r.id), url: r.links.html.href, title: r.title, state: r.state };
   },
   async listPRs(i: Integration & { token?: string }): Promise<Remote[]> {
+    if (isDataCenter(i)) return bitbucketDC.listPRs(i);
     const r = await bb(i).get('/pullrequests?state=OPEN');
     return r.values.map((p: { id: number; title: string; state: string; links: { html: { href: string } } }) => ({ external_id: String(p.id), url: p.links.html.href, title: p.title, state: p.state }));
   },
   async getPR(i: Integration & { token?: string }, id: string): Promise<Remote> {
+    if (isDataCenter(i)) return bitbucketDC.getPR(i, id);
     const p = await bb(i).get(`/pullrequests/${id}`);
     return { external_id: String(p.id), url: p.links.html.href, title: p.title, state: p.state };
   },
-  diff: (i: Integration & { token?: string }, id: string) => bb(i).get(`/pullrequests/${id}/diff`, 'text/plain') as Promise<string>,
+  diff: (i: Integration & { token?: string }, id: string) =>
+    (isDataCenter(i) ? bitbucketDC.diff(i, id) : bb(i).get(`/pullrequests/${id}/diff`, 'text/plain')) as Promise<string>,
   async readFile(i: Source, path: string): Promise<Remote> {
+    if (isDataCenter(i)) return bitbucketDC.readFile(i, path);
     const clean = path.replace(/^\/+/, '');
     const branch = i.config.base_branch || (await bb(i).get('')).mainbranch?.name || 'main';
     const content = await bb(i).get(`/src/${encodeURIComponent(branch)}/${clean}`, 'text/plain') as string;
@@ -337,6 +401,18 @@ export async function fetchReference(s: Source, ref: string): Promise<{ kind: st
   if (s.kind === 'confluence') return { kind: 'confluence_page', remote: await confluence.getPage(s, ref) };
   if (s.kind === 'jira') return { kind: 'jira_issue', remote: await jiraApi.getIssue(s, ref.match(/([A-Z][A-Z0-9]+-\d+)/)?.[1] ?? ref) };
   if (s.kind === 'github') return { kind: 'repo_file', remote: await github.readFile(s, ref.replace(/^https:\/\/github\.com\/[^/]+\/[^/]+\/blob\/[^/]+\//, '')) };
+  if (isDataCenter(s)) {
+    // A browse or raw URL (…/projects/KEY/repos/slug/browse/path?at=…), whose branch is kept, or a plain path.
+    const m = ref.match(/\/projects\/[^/]+\/repos\/[^/]+\/(?:browse|raw)\/([^?#]*)(?:\?[^#]*)?/);
+    if (!m) return { kind: 'repo_file', remote: await bitbucketDC.readFile(s, ref) };
+    try {
+      const at = new URL(ref, 'https://x').searchParams.get('at') ?? undefined;
+      return { kind: 'repo_file', remote: await bitbucketDC.readFile(s, decodeURIComponent(m[1]), at) };
+    } catch (e) {
+      if (e instanceof URIError) throw httpError(400, 'That Bitbucket URL has a broken file path');
+      throw e;
+    }
+  }
   return { kind: 'repo_file', remote: await bitbucket.readFile(s, ref.replace(/^https:\/\/bitbucket\.org\/[^/]+\/[^/]+\/src\/[^/]+\//, '')) };
 }
 

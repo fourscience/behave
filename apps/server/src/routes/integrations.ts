@@ -14,6 +14,20 @@ import { getWorkItem } from '../workitems.ts';
 
 const KINDS = ['github', 'jira', 'bitbucket', 'confluence'] as const;
 const REQUIRED: Record<Kind, string[]> = { github: ['owner', 'repo'], jira: ['base_url', 'email', 'project_key'], bitbucket: ['workspace', 'repo_slug'], confluence: ['base_url'] };
+/** Fields a source needs. Data Center Jira signs in with a personal access token alone, so it needs no account email. */
+const required = (kind: Kind, config: Record<string, string>) => {
+  if (config.hosting && config.hosting !== 'datacenter') throw httpError(400, `hosting is "datacenter" for self-hosted, or left out for Cloud`);
+  if (config.hosting !== 'datacenter') return REQUIRED[kind];
+  if (kind === 'jira') return REQUIRED.jira.filter((f) => f !== 'email');
+  // Self-hosted Bitbucket names a repository by project key and slug on its own server, not a workspace.
+  if (kind === 'bitbucket') return ['base_url', 'project_key', 'repo_slug'];
+  return REQUIRED[kind];
+};
+function checkSource(kind: Kind, config: Record<string, string>, purposes: string[]) {
+  for (const f of required(kind, config)) if (!config[f]) throw httpError(400, `${kind} needs ${f}`);
+  if (kind === 'bitbucket' && config.hosting === 'datacenter' && purposes.includes('tracker'))
+    throw httpError(400, 'Self-hosted Bitbucket has no issue tracker: use Jira as the tracker');
+}
 const PURPOSES = z.array(z.enum(['context', 'work', 'tracker'])).min(1);
 const WORK_KINDS = ['github_pr', 'github_issue', 'bitbucket_pr', 'bitbucket_issue'];
 const MAX_REF = 200_000;
@@ -42,7 +56,8 @@ async function attach(projectId: string, workItemId: string | null, body: { kind
   }
   const kindOf = body.kind?.split('_')[0] as Kind | undefined;
   const s = body.source ? await getSource(projectId, body.source) : await getIntegration(projectId, kindOf ?? 'github');
-  const num = ref.match(/(\d+)\/?$/)?.[1] ?? ref;
+  // A bare number, a URL ending in one, or a self-hosted Bitbucket PR URL (…/pull-requests/4/overview).
+  const num = ref.match(/pull-requests\/(\d+)/)?.[1] ?? ref.match(/(\d+)\/?$/)?.[1] ?? ref;
   if (body.kind === 'github_pr') return upsertLink(projectId, workItemId, 'github_pr', await github.getPR(s, num), s.id);
   if (body.kind === 'github_issue') return upsertLink(projectId, workItemId, 'github_issue', await github.getIssue(s, num), s.id);
   if (body.kind === 'bitbucket_pr') return upsertLink(projectId, workItemId, 'bitbucket_pr', await bitbucket.getPR(s, num), s.id);
@@ -97,7 +112,7 @@ export function integrationRoutes(app: FastifyInstance) {
     const pid = await projectIdFromKey((req.params as { key: string }).key);
     const { user } = await requireProject(req, pid, 'admin');
     const body = sourceBody.parse(req.body);
-    for (const f of REQUIRED[body.kind]) if (!body.config[f]) throw httpError(400, `${body.kind} needs ${f}`);
+    checkSource(body.kind, body.config, body.purposes);
     const [dupe] = await sql`select 1 from integrations where project_id = ${pid} and name = ${body.name}`;
     if (dupe) throw httpError(409, `A source named ${body.name} exists`);
     const [s] = await sql`
@@ -116,7 +131,7 @@ export function integrationRoutes(app: FastifyInstance) {
     const body = sourceBody.omit({ kind: true }).parse(req.body);
     const [cur] = await sql`select kind, name from integrations where project_id = ${pid} and id = ${id}`;
     if (!cur) throw httpError(404, 'Source not found');
-    for (const f of REQUIRED[cur.kind as Kind]) if (!body.config[f]) throw httpError(400, `${cur.kind} needs ${f}`);
+    checkSource(cur.kind as Kind, body.config, body.purposes);
     const [s] = await sql`
       update integrations set name = ${body.name}, purposes = ${body.purposes}, notes = ${body.notes}, config = ${sql.json(body.config)},
         secret_enc = coalesce(${body.secret ? encrypt(body.secret) : null}, secret_enc)

@@ -11,7 +11,10 @@ import { Empty, ErrorText, PageHeader } from '../components/ui.tsx';
 import { CopyBlock } from './Profile.tsx';
 import { RepoSetup } from '../components/RepoSetup.tsx';
 
-const FIELDS: Record<SourceKind, { label: string; fields: [string, string][]; secret: string; help: string; purposes: Purpose[] }> = {
+type Hosting = 'cloud' | 'datacenter';
+type KindDef = { label: string; fields: [string, string][]; secret: string; help: string; purposes: Purpose[]; selfHosted?: { fields: [string, string][]; secret: string } };
+
+const FIELDS: Record<SourceKind, KindDef> = {
   github: {
     label: 'GitHub repository', secret: 'Token (fine-grained: contents, issues, pull requests read/write)', purposes: ['context', 'work'],
     fields: [['owner', 'Owner (user or org)'], ['repo', 'Repository'], ['base_branch', 'Base branch (optional)'], ['api_url', 'API URL (GitHub Enterprise, optional)'], ['webhook_secret', 'Webhook secret (optional)']],
@@ -21,16 +24,28 @@ const FIELDS: Record<SourceKind, { label: string; fields: [string, string][]; se
     label: 'Bitbucket repository', secret: 'App password or access token', purposes: ['context', 'work'],
     fields: [['workspace', 'Workspace'], ['repo_slug', 'Repository slug'], ['base_branch', 'Base branch (optional)'], ['username', 'Username (for app passwords; empty for access tokens)']],
     help: 'Code lives here: files for agents, pull request diffs for the goldfish.',
+    selfHosted: {
+      secret: 'HTTP access token (or password, with a username)',
+      fields: [['base_url', 'Base URL, with any context path (https://git.example.com/bitbucket)'], ['project_key', 'Project key'], ['repo_slug', 'Repository slug'], ['base_branch', 'Base branch (optional)'], ['username', 'Username (for a password; empty for an access token)']],
+    },
   },
   jira: {
     label: 'Jira project', secret: 'API token', purposes: ['context', 'tracker'],
     fields: [['base_url', 'Site URL (https://you.atlassian.net)'], ['email', 'Account email'], ['project_key', 'Project key'], ['issue_type', 'Issue type (default Task)'], ['subtasks', 'Children as sub-tasks (true/false)']],
     help: 'Push work items as issues for the planning view stakeholders use; attach existing issues for agents to read.',
+    selfHosted: {
+      secret: 'Personal access token',
+      fields: [['base_url', 'Base URL (https://jira.example.com)'], ['project_key', 'Project key'], ['issue_type', 'Issue type (default Task)'], ['subtasks', 'Children as sub-tasks (true/false)']],
+    },
   },
   confluence: {
-    label: 'Confluence space', secret: 'API token (Cloud) or personal access token (Data Center)', purposes: ['context'],
-    fields: [['base_url', 'Site URL (https://you.atlassian.net)'], ['email', 'Account email (Cloud; empty for a Data Center token)'], ['space_key', 'Space key (optional: limits search)']],
+    label: 'Confluence space', secret: 'API token', purposes: ['context'],
+    fields: [['base_url', 'Site URL (https://you.atlassian.net)'], ['email', 'Account email'], ['space_key', 'Space key (optional: limits search)']],
     help: 'Where specs and plans are written. Attach pages to a horizon, arc or day so agents read them, or import one as a Helion doc.',
+    selfHosted: {
+      secret: 'Personal access token',
+      fields: [['base_url', 'Base URL, with any context path (https://wiki.example.com/confluence)'], ['space_key', 'Space key (optional: limits search)']],
+    },
   },
 };
 const PURPOSE_HELP: Record<Purpose, string> = { context: 'agents read it', work: 'code or tickets change here', tracker: 'work items are pushed here' };
@@ -111,7 +126,7 @@ function SourceCard({ s, isAdmin, webhook }: { s: Source; isAdmin: boolean; webh
   const inv = () => queryClient.invalidateQueries({ queryKey: ['sources'] });
   const test = useMutation({ mutationFn: () => api<{ message: string }>(`/api/projects/${key}/sources/${s.id}/test`, { body: {} }) });
   const remove = useMutation({ mutationFn: () => api(`/api/projects/${key}/sources/${s.id}`, { method: 'DELETE' }), onSuccess: inv });
-  const where = s.kind === 'github' ? `${s.config.owner}/${s.config.repo}` : s.kind === 'bitbucket' ? `${s.config.workspace}/${s.config.repo_slug}` : s.kind === 'jira' ? `${s.config.base_url} · ${s.config.project_key}` : `${s.config.base_url}${s.config.space_key ? ` · ${s.config.space_key}` : ''}`;
+  const where = s.kind === 'github' ? `${s.config.owner}/${s.config.repo}` : s.kind === 'bitbucket' ? (s.config.hosting === 'datacenter' ? `${s.config.base_url} · ${s.config.project_key}/${s.config.repo_slug}` : `${s.config.workspace}/${s.config.repo_slug}`) : s.kind === 'jira' ? `${s.config.base_url} · ${s.config.project_key}` : `${s.config.base_url}${s.config.space_key ? ` · ${s.config.space_key}` : ''}`;
   if (editing) return <SourceForm kind={s.kind} existing={s} onDone={() => { setEditing(false); inv(); }} />;
   return (
     <div className="card p-4">
@@ -150,6 +165,13 @@ function SourceForm({ kind, existing, onDone }: { kind: SourceKind; existing?: S
     },
     onSuccess: onDone,
   });
+  const hosting: Hosting = cfg.hosting === 'datacenter' ? 'datacenter' : 'cloud';
+  const shown = hosting === 'datacenter' && def.selfHosted ? def.selfHosted : def;
+  const setHosting = (h: Hosting) => {
+    // Keep only the fields this hosting uses, so a Cloud email does not linger on a Data Center source.
+    const keep = new Set((h === 'datacenter' && def.selfHosted ? def.selfHosted : def).fields.map(([f]) => f));
+    setCfg({ ...Object.fromEntries(Object.entries(cfg).filter(([f]) => keep.has(f))), ...(h === 'datacenter' ? { hosting: h } : {}) });
+  };
   const Icon = SOURCE_ICON[kind];
   return (
     <form className="card mb-3 space-y-3 border-stone-400 p-4" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
@@ -158,10 +180,18 @@ function SourceForm({ kind, existing, onDone }: { kind: SourceKind; existing?: S
       <div className="grid gap-2 sm:grid-cols-2">
         <div><label className="label">Name (how people and agents refer to it)</label><input className="input font-mono" required placeholder={kind === 'confluence' ? 'specs' : kind === 'jira' ? 'jira' : 'backend'} value={name} onChange={(e) => setName(e.target.value.toLowerCase())} /></div>
         <div><label className="label">Notes for agents (optional)</label><input className="input" placeholder="e.g. Kotlin Android app; API contracts live in backend" value={notes} onChange={(e) => setNotes(e.target.value)} /></div>
-        {def.fields.map(([f, label]) => (
+        {def.selfHosted && (
+          <div><label className="label">Hosting</label>
+            <select className="input" value={hosting} onChange={(e) => setHosting(e.target.value as Hosting)}>
+              <option value="cloud">Atlassian Cloud</option>
+              <option value="datacenter">Self-hosted (Data Center / Server)</option>
+            </select>
+          </div>
+        )}
+        {shown.fields.map(([f, label]) => (
           <div key={f}><label className="label">{label}</label><input className="input" value={cfg[f] ?? ''} onChange={(e) => setCfg({ ...cfg, [f]: e.target.value })} /></div>
         ))}
-        <div><label className="label">{def.secret}</label><input className="input" type="password" placeholder={existing?.has_secret ? '•••••• (stored, encrypted)' : ''} value={secret} onChange={(e) => setSecret(e.target.value)} /></div>
+        <div><label className="label">{shown.secret}</label><input className="input" type="password" placeholder={existing?.has_secret ? '•••••• (stored, encrypted)' : ''} value={secret} onChange={(e) => setSecret(e.target.value)} /></div>
       </div>
       <div className="flex flex-wrap gap-4 text-sm">
         {(['context', 'work', 'tracker'] as Purpose[]).map((p) => (

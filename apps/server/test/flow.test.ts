@@ -360,6 +360,38 @@ describe('helion core loop', () => {
     expect(md).toContain('[x] Agree names');
   });
 
+  it('sources: a Data Center Jira needs no account email; a Cloud one still does', async () => {
+    const add = (config: Record<string, string>) => call('po', 'POST', '/api/projects/HEL/sources', { kind: 'jira', name: 'jira-dc', purposes: ['context'], config, secret: 't' });
+    expect((await add({ base_url: 'https://acme.atlassian.net', project_key: 'SHOP' })).status).toBe(400);
+    const dc = await add({ hosting: 'datacenter', base_url: 'https://jira.acme.test', project_key: 'SHOP' });
+    expect(dc.status).toBe(200);
+    expect((await add({ hosting: 'dc', base_url: 'https://jira.acme.test', project_key: 'SHOP' })).status).toBe(400);
+    const put = (config: Record<string, string>) => call('po', 'PUT', `/api/projects/HEL/sources/${dc.body.id}`, { kind: 'jira', name: 'jira-dc', purposes: ['context'], config });
+    expect((await put({ base_url: 'https://jira.acme.test', project_key: 'SHOP' })).status).toBe(400);
+    expect((await put({ hosting: 'datacenter', base_url: 'https://jira.acme.test/', project_key: 'SHOP' })).status).toBe(200);
+    expect((await call('po', 'DELETE', `/api/projects/HEL/sources/${dc.body.id}`)).status).toBe(200);
+  });
+
+  it('sources: a self-hosted Bitbucket is named by base URL, project key and slug', async () => {
+    const add = (config: Record<string, string>) => call('po', 'POST', '/api/projects/HEL/sources', { kind: 'bitbucket', name: 'bb-dc', purposes: ['context'], config, secret: 't' });
+    expect((await add({ hosting: 'datacenter', workspace: 'acme', repo_slug: 'api' })).status).toBe(400);
+    const dc = await add({ hosting: 'datacenter', base_url: 'https://git.acme.test', project_key: 'SHOP', repo_slug: 'api' });
+    expect(dc.status).toBe(200);
+    expect((await call('po', 'POST', '/api/projects/HEL/sources', { kind: 'bitbucket', name: 'bb-dc-tracker', purposes: ['tracker'], config: { hosting: 'datacenter', base_url: 'https://git.acme.test', project_key: 'SHOP', repo_slug: 'api' } })).status).toBe(400);
+    // A PR pasted as its overview URL links by its number.
+    const w = (await call('po', 'POST', '/api/projects/HEL/work-items', { title: 'Self-hosted PR link' })).body;
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(JSON.stringify({ id: 4, title: 'Refunds', state: 'OPEN', fromRef: { displayId: 'feat/refunds' } }), { status: 200 }));
+    try {
+      const l = await call('po', 'POST', `/api/work-items/${w.id}/links`, { kind: 'bitbucket_pr', source: 'bb-dc', ref: 'https://git.acme.test/projects/SHOP/repos/api/pull-requests/4/overview' });
+      expect(l.status).toBe(200);
+      expect(String(fetchSpy.mock.calls[0][0])).toBe('https://git.acme.test/rest/api/1.0/projects/SHOP/repos/api/pull-requests/4');
+      expect(l.body).toMatchObject({ kind: 'bitbucket_pr', external_id: '4', title: 'Refunds' });
+    } finally {
+      fetchSpy.mockRestore();
+    }
+    expect((await call('po', 'DELETE', `/api/projects/HEL/sources/${dc.body.id}`)).status).toBe(200);
+  });
+
   it('sources: many repos and a wiki; references reach agents (not the goldfish) and import as docs', async () => {
     const add = (body: object) => call('po', 'POST', '/api/projects/HEL/sources', body);
     expect((await add({ kind: 'github', name: 'backend', purposes: ['context', 'work'], config: { owner: 'acme', repo: 'api' }, secret: 't' })).status).toBe(200);
