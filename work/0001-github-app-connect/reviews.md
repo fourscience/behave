@@ -27,3 +27,32 @@ and the old route's single-source fallback. Nits included revoking the user toke
 How they were addressed: revision 3 (E3.2 to E3.4, E2.4, R3 base-URL settings, Interfaces, a lazy `tokenFor`, E6.5 and E6.6).
 
 ## Goldfish 3: see below
+
+## Goldfish 3 (ready, verify): NOT READY
+Status of the earlier blockers:
+- B1, B2, B4, X1 and X3 are resolved.
+- B3 is mostly resolved.
+- X2 is not resolved.
+
+New blocker:
+- BLOCKER-1: the *work* purpose gated only the label. Export, a builder run with an explicit source, and GitHub Actions dispatch could still write.
+
+Should-fix items:
+- R3 scope vs GHES token sources
+- test plumbing for the base URLs
+- PUT with keys left out
+- non-GitHub clients and RepoSetup when `Source.token` goes away
+- E4.5 vs dispatch
+- missing interfaces
+- the measure's query
+- the cache vs refresh conflict
+- clearing the cache on disconnect
+- reattaching without `push`
+- search paths
+- `workflows: write` on push tokens
+
+How they were addressed: revision 4. Read-only tokens for non-work sources (E4.7), R3 limited to installation sources, call-time settings,
+PUT keeps protected keys, `tokenFor` for every kind, push tokens not cached and without workflows, cache drops, E2.11 activity detail,
+and the interface additions.
+
+## Goldfish 4: see below

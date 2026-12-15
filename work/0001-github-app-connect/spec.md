@@ -1,7 +1,7 @@
 # Spec: GitHub App connect
 
 - Brief: [brief.md](brief.md) · Examples and UX states: [examples.md](examples.md) · Decision: [ADR 0003](../../docs/adr/0003-github-app-for-repository-access.md)
-- Status: draft for G2 (ready). Revision 3, after goldfish reviews 1 and 2 (both not ready). Reviews: [reviews.md](reviews.md)
+- Status: draft for G2 (ready). Revision 4, after goldfish reviews 1 to 3 (all not ready). Reviews: [reviews.md](reviews.md)
 
 ## Problem
 To connect a GitHub **source** today, an admin pastes a token. The token usually reaches more repositories than it should,
@@ -13,9 +13,9 @@ never expires, is copied into every source, and is handed to every **runner** (s
 - **Runner** (machine): pushes a builder branch.
 
 ## Success measure
-At least 70% of new GitHub sources are added through the app in the 28 days after release. Query on `activity`
-in that window: `source.connected` (new; an installation source added from an offer) divided by
-`source.connected` + `source.added` where the source kind is `github`. RepoSetup logs `repo.created` and is left out.
+At least 70% of new GitHub sources are added through the app in the 28 days after release. Query on `activity` in that window,
+counting `action = 'source.added'` and `detail->>'kind' = 'github'`: the rows with `detail->>'via' = 'app'` divided by all of them (E2.11).
+RepoSetup logs `repo.created`, and reattaches log `source.reconnected`; neither is counted.
 
 ## Non-goals
 - Creating repositories through the app. RepoSetup (`apps/server/src/routes/runners.ts:137-219`) keeps its account token.
@@ -30,10 +30,10 @@ in that window: `source.connected` (new; an installation source added from an of
 ## Behavior
 Rules R1 to R7 with examples E1.1 to E6.6 are in [examples.md](examples.md), along with the UX states. Decisions settled there:
 - OAuth always runs as the person, and offers are built from what that user can see on GitHub (E2.2, E2.3).
-- *work* needs `push` on GitHub (E2.4, E3.3).
+- *work* needs `push` on GitHub (E2.4, E3.3, E6.5). Without *work*, an installation source only ever gets read-only tokens, so every write path is closed (E4.7).
 - Installation sources can't be forged or re-pointed through the plain source API (R3).
 - GitHub base URLs are instance settings only (R3).
-- `tokenFor` is lazy and is the only way to get a token, `push` tokens included (R4, R5).
+- `tokenFor` is lazy and is the only way to get a credential for any source kind. `push` tokens are never cached and get no workflows permission (R4, R5).
 - Repository id, not name (E4.6).
 - Reattaching works within the same project only (E6.5).
 - The old webhook route never reaches installation sources (E6.6).
@@ -42,13 +42,15 @@ Rules R1 to R7 with examples E1.1 to E6.6 are in [examples.md](examples.md), alo
 Routes, all under `/api`:
 - `POST github-app/manifest`, which returns the form target and manifest
 - `GET github-app/manifest/callback`
+- `POST github-app/manifest` takes `{organization?}`
 - `GET github-app` and `DELETE github-app` (instance admin)
+- `GET projects/:key/sources` (existing) gains `github_app: {slug} | null`, and `status` and `status_reason` on each source
 - `GET github-app/oauth/callback`
 - `GET github-app/setup`
 - `POST projects/:key/github-app/connect`
 - `GET projects/:key/github-app/offers/:id`
 - `POST projects/:key/github-app/offers/:id/sources`, which takes a body of `[{repository_id, name, purposes, notes?, base_branch?}]` and is one batch that uses up the offer
-- `POST runner/jobs/:id/token`
+- `POST runner/jobs/:id/token` returns `{push_token, push_token_expires_at}`. The runner's `VERSION` becomes `'2'`
 - `POST hooks/github-app`
 
 Tables (one migration):
@@ -58,18 +60,20 @@ Tables (one migration):
 - `integrations.status` (`connected` | `disconnected`, default `connected`) and `integrations.status_reason`
 
 ## Token use sites (every one goes through `tokenFor` once the source token is gone)
-- `apps/server/src/integrations/index.ts`: 24 and 33 (loaders stop decrypting), 56-67 (`gh()` base URL and token), 339 and 346 (fetchReference, searchSource;
+- `apps/server/src/integrations/index.ts`: 24 and 33 (loaders stop decrypting), 56-67 (`gh()` base URL and token), 109 and 339 (hard-coded
+  `https://github.com`, which becomes `GITHUB_URL` for installation sources), 192-194 (Jira), 246-248 (Confluence), 298-302 (Bitbucket), 339 and 346 (fetchReference, searchSource;
   also reached from `mcp.ts`:96 and 103), 351 (testSource), 360-361 (goldfish diff)
 - `apps/server/src/routes/integrations.ts`: 44-49 (attach link and fetchReference), 75 and 78 (`trackerFor`), 146 (test), 154 (search), 162 (list PRs),
   186 (import), 203 and 222 (create issue), 243-247 (refresh link), 263-265 (sync PR)
-- `apps/server/src/runners/jobs.ts`: 65 and 70 (`repoFor`, which must not mint, E4.5), 74-84 (`cloneUrl`, R3), 127-129 (dispatch), 163 and 173 (push token, `use = push`),
+- `apps/server/src/runners/jobs.ts`: 64-65 (`repoFor` with an explicit source: E4.7 refuses non-work installation sources), 65 and 70 (must not mint, E4.5), 74-84 (`cloneUrl`, R3), 127-129 (dispatch), 163 and 173 (push token, `use = push`),
   201-203 (ensurePR), 326-333 (comment), 344 (merge)
 - `apps/server/src/routes/runners.ts`: 101 (GitHub Actions runner source, must not mint, E4.5)
-- Not changed: `routes/runners.ts`, 137-219 (RepoSetup, non-goal)
+- `apps/server/src/routes/runners.ts`: 215 (RepoSetup's `commitFiles` passes the account token explicitly, because the lazy client finds no
+  stored token on the `returning` row; `runners.test.ts:254` covers it). The rest of RepoSetup (137-219) is unchanged.
 
 ## Modules touched
 - `apps/server`:
-  - config: `GITHUB_URL`, `GITHUB_API_URL`, the `APP_SECRET` guard
+  - config: `GITHUB_URL`, `GITHUB_API_URL` (read at call time), the `APP_SECRET` guard
   - the migration above
   - `integrations/index.ts`: `tokenFor`, JWT, minting, cache, lazy client, `/repositories/{id}` paths
   - a new `routes/github-app.ts`
@@ -95,7 +99,11 @@ Flow: `flow-risky-release` for slices 1 to 4, `flow-feature` for 5. Appetite: 2 
 - **Forging or re-pointing a source:** E3.1 to E3.4. Tokens only go to `GITHUB_API_URL` and `GITHUB_URL`.
 - **Strangers installing a public app:** harmless. Without an offer, nothing is linked, and their webhooks match no source.
 - **Private key leak:** E1.2, E1.4, E1.7.
-- **A call path that skips `tokenFor`:** `Source.token` is removed, so the compiler finds every leftover. The fake rejects non-installation tokens (E4.1).
+- **A call path that skips `tokenFor`:** `Source.token` is removed, so the compiler finds every leftover except `as never` casts (runners.ts:215 is the known one).
+  The fake rejects non-installation tokens (E4.1).
+- **A prompt-injected builder adds a workflow that runs with repository secrets:** runner push tokens have no workflows permission (E5.1).
+- **A context source used for writes:** read-only tokens (E4.7).
+- **Tokens that live on after a disconnect:** caches are dropped on E1.8, E4.4, E6.3 and E6.4. Tokens already handed out stay valid on GitHub until they expire (at most 1 hour).
 - **Runs over an hour, and old runners:** E5.2, E5.5.
 - **No public URL:** API calls work but webhooks don't arrive. The admin page warns about this.
 - **Branch protection blocks the bot at G3:** GitHub's error is shown on the gate, as today.

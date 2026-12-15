@@ -42,8 +42,8 @@ Personal tokens keep working for GitHub Enterprise and for anyone who prefers th
    GitHub Enterprise or only ever demo with one repository, the token form may be good enough.
 
 **Success measure** (observable within 4 weeks of release). At least 70% of GitHub sources added from the Sources page
-after release are installation sources (RepoSetup sources are excluded, because they stay token sources by design). Measured with a
-query on `integrations` (rows with `config.installation_id`). Secondary: with a stopwatch, a new user goes from *Connect GitHub* to a working
+after release are installation sources (RepoSetup sources are excluded, because they stay token sources by design). Measured on the `activity` log
+(`source.added` with `detail.via` = `app` or `token`; see the spec). Secondary: with a stopwatch, a new user goes from *Connect GitHub* to a working
 source in under 2 minutes (in a hallway test with 3 people).
 
 **Evidence.** So far the only evidence is a request from the product owner. No user research is attached.
