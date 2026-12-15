@@ -2,7 +2,7 @@
 
 - Flow: `flow-bug`
 - Found by: the S2 builder of work/0001, confirmed by the S2 goldfish verify (2026-12-15)
-- Status: fixed, waiting for goldfish verify and G3
+- Status: fixed; goldfish verify PASS (each revert turns its own test red); waiting for G3
 
 ## Symptom
 `upsertLink` (`apps/server/src/integrations/index.ts`) and `upsertRef` (`apps/server/src/routes/integrations.ts`) fail with

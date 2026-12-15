@@ -11,6 +11,7 @@ let projectId = '';
 const db = () => new URL(config.databaseUrl).pathname.slice(1);
 
 beforeAll(async () => {
+  await sql.unsafe(`alter database "${db()}" reset plan_cache_mode`); // heals a run killed before afterAll
   await sql`drop schema public cascade`;
   await sql`create schema public`;
   await migrate();
