@@ -166,6 +166,14 @@ BA's Confluence spec becomes the day's `spec.md`, re-importable when the page ch
 **Work areas** say which work sources an item changes (backend, mobile). Children inherit them, and agents
 and harnesses are told to change code or tickets only there.
 
+### GitHub App
+
+An instance admin can create one **GitHub App** for the whole Helion instance. Set `APP_SECRET` first (Helion refuses to
+store the app's private key under the built-in secret in production) and `PUBLIC_API_URL` to an address GitHub can reach, so webhooks arrive.
+Then open **Profile → Admin › GitHub App**, optionally enter an organization, and press **Create GitHub App**: GitHub asks you to
+confirm, and Helion stores the app's settings encrypted. **Delete app settings** removes them from Helion; delete the app on GitHub too.
+`GITHUB_URL` and `GITHUB_API_URL` (see `.env.example`) default to github.com and are only meant for tests.
+
 ## Connecting tools
 
 - **Claude Code / Copilot / Codex / Cursor**: under **Sources → Download repo files** (or
