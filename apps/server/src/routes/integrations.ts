@@ -5,7 +5,7 @@ import { httpError, projectIdFromKey, requireProject } from '../auth.ts';
 import { encrypt } from '../crypto.ts';
 import { logActivity } from '../activity.ts';
 import { publish } from '../hub.ts';
-import { upsertLink, bitbucket, describeSource, fetchReference, getIntegration, getSource, github, jiraApi, searchSource, testSource, verifyGithubSignature, type Kind, type Remote, type Source } from '../integrations/index.ts';
+import { upsertLink, bitbucket, describeSource, fetchReference, getIntegration, getSource, github, isInstallationSource, jiraApi, requirePurpose, searchSource, testSource, verifyGithubSignature, type Kind, type Remote, type Source } from '../integrations/index.ts';
 import { getOrCreateArtifact, slugify, writeVersion } from '../artifacts.ts';
 import { loadItem } from './work.ts';
 import { exportFiles } from '../export.ts';
@@ -17,6 +17,8 @@ const REQUIRED: Record<Kind, string[]> = { github: ['owner', 'repo'], jira: ['ba
 const PURPOSES = z.array(z.enum(['context', 'work', 'tracker'])).min(1);
 const WORK_KINDS = ['github_pr', 'github_issue', 'bitbucket_pr', 'bitbucket_issue'];
 const MAX_REF = 200_000;
+/** Config keys that link a source to a GitHub App installation: only Connect GitHub sets them (R3). */
+const PROTECTED_IDS = ['installation_id', 'repository_id'];
 const ZERO = '00000000-0000-0000-0000-000000000000';
 
 /** References (pages, files, issues, URLs): attached per item (or to the project), with a content snapshot. */
@@ -97,6 +99,8 @@ export function integrationRoutes(app: FastifyInstance) {
     const pid = await projectIdFromKey((req.params as { key: string }).key);
     const { user } = await requireProject(req, pid, 'admin');
     const body = sourceBody.parse(req.body);
+    // R3 (E3.1): installation sources only come from Connect GitHub.
+    if (PROTECTED_IDS.some((k) => k in body.config)) throw httpError(400, 'Use Connect GitHub to add app sources');
     for (const f of REQUIRED[body.kind]) if (!body.config[f]) throw httpError(400, `${body.kind} needs ${f}`);
     const [dupe] = await sql`select 1 from integrations where project_id = ${pid} and name = ${body.name}`;
     if (dupe) throw httpError(409, `A source named ${body.name} exists`);
@@ -114,12 +118,30 @@ export function integrationRoutes(app: FastifyInstance) {
     const pid = await projectIdFromKey(key);
     const { user } = await requireProject(req, pid, 'admin');
     const body = sourceBody.omit({ kind: true }).parse(req.body);
-    const [cur] = await sql`select kind, name from integrations where project_id = ${pid} and id = ${id}`;
+    const [cur] = await sql`select kind, name, purposes, config from integrations where project_id = ${pid} and id = ${id}`;
     if (!cur) throw httpError(404, 'Source not found');
-    for (const f of REQUIRED[cur.kind as Kind]) if (!body.config[f]) throw httpError(400, `${cur.kind} needs ${f}`);
+    // R3 (E3.2): the link to an installation or repository can't be added or changed on any source.
+    for (const k of PROTECTED_IDS) if (k in body.config && body.config[k] !== cur.config[k]) throw httpError(400, `${k} can't be changed. Use Connect GitHub to link a repository`);
+    let config = body.config;
+    let secret = body.secret;
+    if (isInstallationSource(cur as never)) {
+      // E3.3: only name, purposes, notes and base branch can change. Everything else stays as stored.
+      if (secret) throw httpError(400, 'App sources have no token to change');
+      for (const k of ['owner', 'repo', 'api_url', 'clone_url']) {
+        if (k in body.config && (body.config[k] ?? '') !== (cur.config[k] ?? '')) throw httpError(400, `${k} can't be changed on an app source. Use Connect GitHub to link another repository`);
+      }
+      const added = body.purposes.filter((p) => p !== 'context' && !(cur.purposes as string[]).includes(p));
+      if (added.length) throw httpError(400, 'Reconnect to make this a work or tracker source');
+      config = { ...cur.config };
+      if (body.config.base_branch) config.base_branch = body.config.base_branch;
+      else delete config.base_branch;
+      secret = undefined;
+    } else {
+      for (const f of REQUIRED[cur.kind as Kind]) if (!config[f]) throw httpError(400, `${cur.kind} needs ${f}`);
+    }
     const [s] = await sql`
-      update integrations set name = ${body.name}, purposes = ${body.purposes}, notes = ${body.notes}, config = ${sql.json(body.config)},
-        secret_enc = coalesce(${body.secret ? encrypt(body.secret) : null}, secret_enc)
+      update integrations set name = ${body.name}, purposes = ${body.purposes}, notes = ${body.notes}, config = ${sql.json(config)},
+        secret_enc = coalesce(${secret ? encrypt(secret) : null}, secret_enc)
       where id = ${id} returning id, kind, name, purposes, notes, config`;
     if (cur.name !== s.name) await sql`update work_items set areas = array_replace(areas, ${cur.name}, ${s.name}) where project_id = ${pid}`;
     await logActivity({ projectId: pid, userId: user.id, action: 'source.saved', summary: `updated source ${s.name}` });
@@ -203,6 +225,7 @@ export function integrationRoutes(app: FastifyInstance) {
     const i = body.source ? await getSource(w.project_id, body.source) : await trackerFor(w.project_id, body.kind);
     const kind = i.kind;
     if (kind === 'confluence') throw httpError(400, 'Work items are pushed to Jira, GitHub or Bitbucket, not Confluence');
+    requirePurpose(i, 'tracker'); // E4.7: an installation source only takes issues when it was added as a tracker
     const children = body.children;
     const [p] = await sql`select key from projects where id = ${w.project_id}`;
     const base = process.env.PUBLIC_URL ?? serverUrl(req);
@@ -261,6 +284,7 @@ export function integrationRoutes(app: FastifyInstance) {
     const { user } = await requireProject(req, pid, 'admin');
     const body = z.object({ branch: z.string().default('helion/sync'), work_items: z.boolean().default(true), source: z.string().optional() }).parse(req.body ?? {});
     const i = await getIntegration(pid, 'github', body.source);
+    requirePurpose(i, 'work'); // E4.7: sync PRs write contents
     const files = await exportFiles(pid, { workItems: body.work_items, serverUrl: serverUrl(req) });
     const pr = await github.openPR(i, files, {
       branch: body.branch,

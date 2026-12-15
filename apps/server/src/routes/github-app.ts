@@ -6,14 +6,13 @@ import { assertAppSecretSet, config, githubApiUrl, githubUrl } from '../config.t
 import { decrypt, encrypt, randomToken, sha256 } from '../crypto.ts';
 import { httpError, requireUser } from '../auth.ts';
 import { sql } from '../db.ts';
+import { APP_PERMISSIONS, APP_UNREADABLE } from '../integrations/index.ts';
 import { serverUrl } from './docs.ts';
 
 const STATE_MINUTES = 10;
 const KEY = 'github_app';
-const UNREADABLE = "Helion can't read the GitHub App settings. Delete them and create the app again";
+const UNREADABLE = APP_UNREADABLE;
 
-/** What the GitHub App needs from a repository (R7). No Workflows and no Administration permission. */
-const PERMISSIONS = { metadata: 'read', contents: 'write', pull_requests: 'write', issues: 'write', actions: 'write' };
 
 function requireInstanceAdmin(req: FastifyRequest) {
   const user = requireUser(req);
@@ -57,7 +56,7 @@ export function githubAppRoutes(app: FastifyInstance) {
         request_oauth_on_install: false,
         hook_attributes: { url: `${base}/api/hooks/github-app` },
         default_events: ['pull_request'],
-        default_permissions: PERMISSIONS,
+        default_permissions: APP_PERMISSIONS,
         public: !organization,
       },
     };
