@@ -53,8 +53,27 @@ async function call(url: string, init: RequestInit & { accept?: string } = {}) {
 }
 
 // ---------- GitHub ----------
+/**
+ * The REST API base for what people type: empty or github.com is api.github.com; a data-residency tenant
+ * (octocorp.ghe.com) is api.octocorp.ghe.com. Anything else (Enterprise Server's https://host/api/v3) is used as given.
+ */
+export function githubApiUrl(input?: string | null) {
+  const raw = (input ?? '').trim().replace(/\/+$/, '');
+  if (!raw) return 'https://api.github.com';
+  const u = new URL(/^https?:\/\//i.test(raw) ? raw : `https://${raw}`);
+  const bare = u.pathname === '/' || u.pathname === '';
+  if (bare && u.hostname === 'github.com') return 'https://api.github.com';
+  if (bare && u.hostname.endsWith('.ghe.com') && !u.hostname.startsWith('api.')) return `https://api.${u.host}`;
+  return u.href.replace(/\/+$/, '');
+}
+
+/** The web host for an API base: where repositories are browsed and cloned. */
+export function githubWebUrl(apiUrl?: string | null) {
+  return githubApiUrl(apiUrl).replace(/\/api\/v3$/, '').replace('://api.github.com', '://github.com').replace(/:\/\/api\.([^/]+\.ghe\.com)/, '://$1');
+}
+
 const gh = (i: { token?: string; config: Record<string, string> }) => {
-  const base = (i.config.api_url || 'https://api.github.com').replace(/\/$/, '');
+  const base = githubApiUrl(i.config.api_url);
   const repo = `${i.config.owner}/${i.config.repo}`;
   const headers = { authorization: `Bearer ${i.token}`, 'x-github-api-version': '2022-11-28' };
   return {
@@ -67,8 +86,8 @@ const gh = (i: { token?: string; config: Record<string, string> }) => {
 };
 
 /** A GitHub API client for an account token (not tied to one repository): creates repositories. */
-export const githubAccount = (token: string, apiUrl = 'https://api.github.com') => {
-  const base = apiUrl.replace(/\/$/, '');
+export const githubAccount = (token: string, apiUrl?: string) => {
+  const base = githubApiUrl(apiUrl);
   const headers = { authorization: `Bearer ${token}`, 'x-github-api-version': '2022-11-28' };
   return {
     me: () => call(`${base}/user`, { headers }) as Promise<{ login: string }>,
@@ -106,7 +125,7 @@ export const github = {
     const clean = path.replace(/^\/+/, '');
     const ref = i.config.base_branch ? `?ref=${encodeURIComponent(i.config.base_branch)}` : '';
     const content = await gh(i).get(`/repos/${gh(i).repo}/contents/${clean.split('/').map(encodeURIComponent).join('/')}${ref}`, 'application/vnd.github.raw') as string;
-    return { external_id: clean, url: `https://github.com/${gh(i).repo}/blob/${i.config.base_branch || 'HEAD'}/${clean}`, title: clean, state: '', content };
+    return { external_id: clean, url: `${githubWebUrl(i.config.api_url)}/${gh(i).repo}/blob/${i.config.base_branch || 'HEAD'}/${clean}`, title: clean, state: '', content };
   },
   async tree(i: Source): Promise<string[]> {
     const info = await gh(i).get(`/repos/${gh(i).repo}`);
