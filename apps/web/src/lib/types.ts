@@ -12,7 +12,7 @@ export type FlowStep = {
   gate?: { key: string; signers: Role[]; optionalSigners?: Role[]; evidence: string[]; review?: string; peer?: boolean };
 };
 export type Flow = { key: string; name: string; tier: string; when: string; steps: FlowStep[] };
-export type LevelKey = 'horizon' | 'arc' | 'day' | 'slice' | 'spark';
+export type LevelKey = 'horizon' | 'arc' | 'ray' | 'slice' | 'spark';
 export type SourceKind = 'github' | 'jira' | 'bitbucket' | 'confluence';
 export type Purpose = 'context' | 'work' | 'tracker';
 export type Source = { id: string; kind: SourceKind; name: string; purposes: Purpose[]; notes: string; config: Record<string, string>; has_secret: boolean };

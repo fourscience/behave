@@ -27,10 +27,10 @@ export function NewWorkItem({ onClose, parentId: initialParent, defaultFlow, lev
   const items = useItems();
   const initialParentLevel = items.data?.find((w) => w.id === initialParent)?.level;
   const [parentId, setParentId] = useState(initialParent ?? '');
-  const [level, setLevel] = useState<LevelKey>(initialLevel ?? (initialParentLevel ? childLevel(initialParentLevel) : 'day'));
+  const [level, setLevel] = useState<LevelKey>(initialLevel ?? (initialParentLevel ? childLevel(initialParentLevel) : 'ray'));
   const [f, setF] = useState({ title: '', summary: '', flow_key: defaultFlow ?? DEFAULT_FLOW[level] });
   const pickLevel = (l: LevelKey) => { setLevel(l); setF((x) => ({ ...x, flow_key: DEFAULT_FLOW[l] })); };
-  // Horizons and arcs have their own flows (or roll up); days and slices pick from the delivery flows.
+  // Horizons and arcs have their own flows (or roll up); rays and slices pick from the delivery flows.
   const container = level === 'horizon' || level === 'arc';
   const choices = container
     ? [...flows.filter((fl) => fl.key === DEFAULT_FLOW[level]), { key: 'none', name: 'No flow: roll up', when: 'Moves with the work under it, as far along as the least advanced piece.', steps: [] as typeof flows[number]['steps'], tier: 'lite' }]

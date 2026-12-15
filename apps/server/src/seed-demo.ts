@@ -121,7 +121,7 @@ The run box resumes streaming.
 It stays empty until the run finishes, then shows the full output.
 `, 'qa');
 
-    // Hierarchy: one horizon running its own flow, three arcs that roll up the days above
+    // Hierarchy: one horizon running its own flow, three arcs that roll up the rays above
     // (they were grouped after the work started), and a few sparks.
     const make = (body: object) => call('po', 'POST', '/api/projects/HEL/work-items', body);
     const horizon = await make({ level: 'horizon', flow_key: 'flow-horizon', title: 'Teams run their whole delivery in Helion',

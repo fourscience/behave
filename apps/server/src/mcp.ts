@@ -37,8 +37,8 @@ function buildServer(user: User) {
     json(await sql`select p.key, p.name, m.access, m.roles from projects p join project_members m on m.project_id = p.id and m.user_id = ${user.id} order by p.key`));
 
   server.registerTool('list_work_items', {
-    description: 'List active work items of a project with their level (horizon > arc > day > slice > spark), parent, flow, stage and current step. Use to find a ticket to build or review.',
-    inputSchema: { project: z.string().describe('Project key, e.g. HEL'), stage: z.string().optional(), level: z.enum(['horizon', 'arc', 'day', 'slice', 'spark']).optional() },
+    description: 'List active work items of a project with their level (horizon > arc > ray > slice > spark), parent, flow, stage and current step. Use to find a ticket to build or review.',
+    inputSchema: { project: z.string().describe('Project key, e.g. HEL'), stage: z.string().optional(), level: z.enum(['horizon', 'arc', 'ray', 'slice', 'spark']).optional() },
   }, async ({ project, stage, level }) => {
     const rows = await sql`
       select p.key || '-' || w.number as key, w.level, w.title, w.flow_key, w.tier, w.stage,

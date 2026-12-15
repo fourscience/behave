@@ -1,22 +1,22 @@
-// Hierarchy helpers: horizon > arc > day > slice > spark.
+// Hierarchy helpers: horizon > arc > ray > slice > spark.
 // Top-down: a tree from the horizons. Bottom-up: every leaf with its why chain.
-import { Telescope, Rainbow, CalendarDays, Slice, Sparkle } from 'lucide-react';
+import { Telescope, Rainbow, MoveUpRight, Slice, Sparkle } from 'lucide-react';
 import type { LevelKey, WorkItemRow } from './types.ts';
 
-export const LEVEL_ORDER: LevelKey[] = ['horizon', 'arc', 'day', 'slice', 'spark'];
+export const LEVEL_ORDER: LevelKey[] = ['horizon', 'arc', 'ray', 'slice', 'spark'];
 export const LEVEL_STYLE: Record<LevelKey, { icon: typeof Telescope; label: string; chip: string }> = {
   horizon: { icon: Telescope, label: 'Horizon', chip: 'bg-violet-100 text-violet-800' },
   arc: { icon: Rainbow, label: 'Arc', chip: 'bg-fuchsia-100 text-fuchsia-800' },
-  day: { icon: CalendarDays, label: 'Day', chip: 'bg-amber-100 text-amber-800' },
+  ray: { icon: MoveUpRight, label: 'Ray', chip: 'bg-amber-100 text-amber-800' },
   slice: { icon: Slice, label: 'Slice', chip: 'bg-sky-100 text-sky-800' },
   spark: { icon: Sparkle, label: 'Spark', chip: 'bg-stone-100 text-stone-700' },
 };
-/** Days and slices are the units of delivery that roll-up progress counts. */
-export const hasFlow = (l: LevelKey) => l === 'day' || l === 'slice';
+/** Rays and slices are the units of delivery that roll-up progress counts. */
+export const hasFlow = (l: LevelKey) => l === 'ray' || l === 'slice';
 /** Every level but a spark can run its own sunrise-to-midnight flow. */
 export const canFlow = (l: LevelKey) => l !== 'spark';
-export const DEFAULT_FLOW: Record<LevelKey, string> = { horizon: 'flow-horizon', arc: 'flow-arc', day: 'flow-feature', slice: 'flow-lite', spark: 'none' };
-export const PLAN_DOC: Partial<Record<LevelKey, string>> = { horizon: 'arcs.md', arc: 'days.md', day: 'slices.md' };
+export const DEFAULT_FLOW: Record<LevelKey, string> = { horizon: 'flow-horizon', arc: 'flow-arc', ray: 'flow-feature', slice: 'flow-lite', spark: 'none' };
+export const PLAN_DOC: Partial<Record<LevelKey, string>> = { horizon: 'arcs.md', arc: 'rays.md', ray: 'slices.md' };
 export const childLevel = (l: LevelKey): LevelKey => LEVEL_ORDER[Math.min(LEVEL_ORDER.indexOf(l) + 1, 4)];
 
 export type Node = WorkItemRow & { kids: Node[] };
@@ -35,7 +35,7 @@ export function buildTree(items: WorkItemRow[]) {
   return { roots, byId };
 }
 
-/** The units of work for bottom-up views: days and slices with no day/slice under them, and sparks not inside one. */
+/** The units of work for bottom-up views: rays and slices with no ray/slice under them, and sparks not inside one. */
 export function isUnit(w: WorkItemRow, items: WorkItemRow[], byId: Map<string, WorkItemRow>) {
   if (w.level === 'spark') { const p = w.parent_id ? byId.get(w.parent_id) : undefined; return !p || !hasFlow(p.level); }
   return hasFlow(w.level) && !items.some((x) => x.parent_id === w.id && x.level !== 'spark' && x.status !== 'dropped');
@@ -45,7 +45,7 @@ export function isUnit(w: WorkItemRow, items: WorkItemRow[], byId: Map<string, W
 export function rollup(n: Node, stagePhase: Record<string, string>) {
   const out = { leaves: 0, done: 0, phases: {} as Record<string, number> };
   const walk = (x: Node) => {
-    // Days and slices are the units of work; their sparks are a checklist inside them.
+    // Rays and slices are the units of work; their sparks are a checklist inside them.
     const unit = hasFlow(x.level) && !x.kids.some((k) => k.level !== 'spark');
     if (unit || !x.kids.length) {
       out.leaves++;

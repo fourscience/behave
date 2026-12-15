@@ -25,7 +25,7 @@ export function BoardPage() {
   const items = useItems();
   const { byKey } = useFlows();
   const [creating, setCreating] = useState(false);
-  const [levels, setLevels] = useState<LevelKey[]>(['day', 'slice']);
+  const [levels, setLevels] = useState<LevelKey[]>(['ray', 'slice']);
   const [within, setWithin] = useState('');
   const [flow, setFlow] = useState('');
   const [error, setError] = useState<unknown>(null);
@@ -126,7 +126,7 @@ function Card({ w, projectKey, flowName, draggable, why }: { w: WorkItemRow; pro
       <div className="mt-2 flex flex-wrap items-center gap-1">
         <LevelChip level={w.level} short />
         {flowName && <span className="chip bg-stone-100 text-stone-600">{flowName}</span>}
-        {w.parent_number && w.level !== 'day' && <span className="chip bg-stone-100 text-stone-500">in {w.parent_number}</span>}
+        {w.parent_number && w.level !== 'ray' && <span className="chip bg-stone-100 text-stone-500">in {w.parent_number}</span>}
         {w.children > 0 && <span className="chip bg-stone-100 text-stone-600"><Layers size={10} />{w.children_done}/{w.children}</span>}
         {w.iteration > 1 && <span className="chip bg-sky-100 text-sky-800" title={`Iteration ${w.iteration}: sent back from verify ${w.iteration - 1} time(s)`}><RotateCcw size={10} />{w.iteration}</span>}
         {(w.links ?? []).filter((l) => l.kind.endsWith('_pr')).map((l) => <span key={l.external_id} className="chip bg-emerald-50 text-emerald-700"><GitPullRequest size={10} />{l.external_id}</span>)}

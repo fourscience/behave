@@ -51,7 +51,7 @@ export function ChildrenList({ w, canEdit }: { w: WorkItem; canEdit: boolean }) 
           {c.children > 0 && <span className="text-[10px] tabular-nums text-stone-400">{c.children_done}/{c.children}</span>}
         </Link>
       ))}
-      {(w.level === 'day' || w.level === 'slice' || sparks.length > 0) && (
+      {(w.level === 'ray' || w.level === 'slice' || sparks.length > 0) && (
         <div className="mt-1 space-y-0.5">
           {sparks.map((c) => (
             <div key={c.id} className="flex items-center gap-1.5 px-1.5 py-0.5 text-[13px]">

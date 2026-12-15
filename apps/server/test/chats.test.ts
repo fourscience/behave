@@ -100,7 +100,7 @@ describe('workspace chats', () => {
   });
 
   it('applies what it can: a bad parent fails that action only, and is reported', async () => {
-    await call('po', 'POST', `/api/chats/${chatId}/messages`, { body: 'create day: Invite by link under WS-99\ncreate day: Invite by email under WS-2' });
+    await call('po', 'POST', `/api/chats/${chatId}/messages`, { body: 'create ray: Invite by link under WS-99\ncreate ray: Invite by email under WS-2' });
     const reply = await elephantReply({ chatId });
     const r = await call('po', 'POST', `/api/messages/${reply.id}/actions`, { decision: 'apply' });
     expect(r.body.actions[0]).toMatchObject({ status: 'failed', error: 'WS-99 not found' });
@@ -156,15 +156,15 @@ describe('workspace chats', () => {
 describe('proposals in a work item thread', () => {
   it('"this" is the thread’s work item, and a doc write lands on it', async () => {
     const [arc] = await sql`select id from work_items where number = 2`;
-    await call('po', 'POST', `/api/work-items/${arc.id}/messages`, { body: 'create day: Welcome tour under this\nwrite days.md on this: - Welcome tour', ask: {} });
+    await call('po', 'POST', `/api/work-items/${arc.id}/messages`, { body: 'create ray: Welcome tour under this\nwrite rays.md on this: - Welcome tour', ask: {} });
     const reply = await elephantReply({ workItemId: arc.id });
     expect(reply.actions_status).toBe('proposed');
     const r = await call('dev', 'POST', `/api/messages/${reply.id}/actions`, { decision: 'apply' });
     expect(r.body.actions.map((a: { status: string }) => a.status)).toEqual(['applied', 'applied']);
-    const [day] = await sql`select parent_id, level from work_items where title = 'Welcome tour'`;
-    expect(day).toMatchObject({ parent_id: arc.id, level: 'day' });
-    const [days] = await sql`select content from artifacts where work_item_id = ${arc.id} and path = 'days.md'`;
-    expect(days.content).toContain('- Welcome tour');
+    const [ray] = await sql`select parent_id, level from work_items where title = 'Welcome tour'`;
+    expect(ray).toMatchObject({ parent_id: arc.id, level: 'ray' });
+    const [rays] = await sql`select content from artifacts where work_item_id = ${arc.id} and path = 'rays.md'`;
+    expect(rays.content).toContain('- Welcome tour');
     // Viewers read but cannot apply.
     expect((await call('viewer', 'POST', `/api/messages/${reply.id}/actions`, { decision: 'dismiss' })).status).toBe(403);
   });

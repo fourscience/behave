@@ -134,6 +134,7 @@ describe('harnesses and runners', () => {
 
   it('builds on the local runner: branch pushed, PR opened and linked, build.md written, build step done', async () => {
     await call('dev', 'POST', '/api/projects/DEMO/artifacts', { path: 'ticket.md', work_item_id: itemId, content: '# Greeting\n\nGiven a visitor When they open the app Then they see "Hello"\n' });
+    await call('dev', 'POST', `/api/work-items/${itemId}/steps/why`, { status: 'done' });
     await call('dev', 'POST', `/api/work-items/${itemId}/steps/ticket`, { status: 'done' });
     const run = await call('dev', 'POST', `/api/work-items/${itemId}/runs`, { stepId: 'build', harness: 'builtin' });
     expect(run.status).toBe(200);

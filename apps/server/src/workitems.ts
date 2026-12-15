@@ -32,12 +32,12 @@ export async function getWorkItem(id: string) {
 
 const LEVEL_TEMPLATES: Partial<Record<Level, (w: { title: string; summary: string }) => string>> = {
   horizon: (w) => `# Horizon: ${w.title}\n\n${w.summary}\n\n## The demand\n_Who is asking, and what hurts today?_\n\n## Outcome we want\n_A change in the world we can observe._\n\n## Signals\n_How we will know (leading and lagging)._\n\n## Not now\n`,
-  arc: (w) => `# Arc: ${w.title}\n\n${w.summary}\n\n## Goal\n_What this arc moves toward its horizon._\n\n## Days\n_The shippable changes, roughly in order._\n\n## Done when\n\n## Risks\n`,
+  arc: (w) => `# Arc: ${w.title}\n\n${w.summary}\n\n## Goal\n_What this arc moves toward its horizon._\n\n## Rays\n_The shippable changes, roughly in order._\n\n## Done when\n\n## Risks\n`,
 };
 
 const TEMPLATES: Record<string, (w: { title: string; summary: string }) => string> = {
   'brief.md': (w) => `# ${w.title}\n\n## Idea\n${w.summary || '_What problem, for whom?_'}\n\n## Job\n\n## Success measure\n\n## Appetite\n\n## Decisions\n\n## Open questions\n`,
-  'ticket.md': (w) => `# ${w.title}\n\n${w.summary}\n\n## Acceptance examples\n- Given … When … Then …\n\n## Tier\nlite\n`,
+  'ticket.md': (w) => `# ${w.title}\n\n${w.summary}\n\n## Why\n_One line: what this is for, and for whom._\n\n## Acceptance examples\n- Given … When … Then …\n\n## Tier\nlite\n\n## Checked in use\n_After merge: one line on what you saw it do._\n`,
   'report.md': (w) => `# Bug: ${w.title}\n\n${w.summary}\n\n## What happened\n\n## What was expected\n\n## Where (version, environment, link)\n\n## How often\n\n## Severity\nlow / medium / high (users hurt, data wrong, money or security)\n`,
   'release-log.md': () => `# Release log\n\n| Stage | Started | Signals | Abort threshold | Result | QA session |\n|---|---|---|---|---|---|\n| Dark launch | | | | | |\n| 1% | | | | | |\n| 10% | | | | | |\n| 50% | | | | | |\n| 100% | | | | | |\n`,
 };
@@ -55,11 +55,11 @@ export async function createWorkItem(input: {
 }) {
   const parent = input.parentId ? await getWorkItem(input.parentId) : null;
   if (parent && parent.project_id !== input.projectId) throw httpError(400, 'The parent belongs to another project');
-  const level: Level = input.level ?? (parent ? childLevel(parent.level) : 'day');
+  const level: Level = input.level ?? (parent ? childLevel(parent.level) : 'ray');
   if (parent && levelIndex(level) <= levelIndex(parent.level)) throw httpError(400, `A ${level} cannot sit under a ${parent.level}`);
   if (parent?.level === 'spark') throw httpError(400, 'Sparks have no children');
-  // Sparks never run a flow; horizons and arcs may roll up instead; days and slices always run one.
-  const flowKey = !hasFlow(level) ? 'none' : input.flowKey === 'none' && (level === 'day' || level === 'slice') ? 'flow-lite' : input.flowKey || levelDef(level).defaultFlow;
+  // Sparks never run a flow; horizons and arcs may roll up instead; rays and slices always run one.
+  const flowKey = !hasFlow(level) ? 'none' : input.flowKey === 'none' && (level === 'ray' || level === 'slice') ? 'flow-lite' : input.flowKey || levelDef(level).defaultFlow;
   const flow = await getFlow(input.projectId, flowKey);
   const w = await sql.begin(async (tx) => {
     await tx`select pg_advisory_xact_lock(hashtext(${input.projectId}))`;
@@ -251,7 +251,7 @@ export function parseSlices(md: string) {
   return out;
 }
 
-/** Turn the plan doc (arcs.md, days.md or slices.md) into child items one level down. */
+/** Turn the plan doc (arcs.md, rays.md or slices.md) into child items one level down. */
 export async function createSlices(w: WorkItem, userId: string) {
   const doc = levelDef(w.level).plan;
   if (!doc) throw httpError(400, `A ${w.level} has no plan doc to create children from`);
@@ -267,9 +267,9 @@ export async function createSlices(w: WorkItem, userId: string) {
   for (const s of slices) {
     if (existing.has(s.title)) continue;
     const initialDocs: Record<string, string> =
-      level === 'slice' ? { 'ticket.md': `# ${s.title}\n\nSlice of #${w.number} ${w.title}. Spec: work/${w.number}-${w.slug}/spec.md\n\n${s.body || '## Acceptance examples\n- Given … When … Then …'}\n` }
-      : level === 'day' ? { 'brief.md': `# ${s.title}\n\nPart of ${from}.\n\n## Idea\n${s.body || '_What problem, for whom?_'}\n\n## Job\n\n## Success measure\n\n## Appetite\n\n## Decisions\n\n## Open questions\n` }
-      : { [`${level}.md`]: `# ${level === 'arc' ? 'Arc' : 'Horizon'}: ${s.title}\n\nPart of ${from}.\n\n${s.body}\n\n## Goal\n\n## Days\n\n## Done when\n\n## Risks\n` };
+      level === 'slice' ? { 'ticket.md': `# ${s.title}\n\nSlice of #${w.number} ${w.title}. Spec: work/${w.number}-${w.slug}/spec.md\n\n## Why\nPart of #${w.number} ${w.title}${w.summary ? `: ${w.summary}` : ''}\n\n${s.body || '## Acceptance examples\n- Given … When … Then …'}\n\n## Checked in use\n_After merge: one line on what you saw it do._\n` }
+      : level === 'ray' ? { 'brief.md': `# ${s.title}\n\nPart of ${from}.\n\n## Idea\n${s.body || '_What problem, for whom?_'}\n\n## Job\n\n## Success measure\n\n## Appetite\n\n## Decisions\n\n## Open questions\n` }
+      : { [`${level}.md`]: `# ${level === 'arc' ? 'Arc' : 'Horizon'}: ${s.title}\n\nPart of ${from}.\n\n${s.body}\n\n## Goal\n\n## Rays\n\n## Done when\n\n## Risks\n` };
     created.push(await createWorkItem({ projectId: w.project_id, userId, title: s.title, flowKey: levelDef(level).defaultFlow, level, parentId: w.id, initialDocs }));
   }
   return created;

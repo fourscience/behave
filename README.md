@@ -57,24 +57,27 @@ and the reason is appended to `iterations.md`. The builder reads that file on it
 to coding tools. For a feature that was split into slices, the finished slices stay done and a new
 "Iteration N" fix slice is added instead.
 
-### Hierarchy: horizon › arc › day › slice › spark
-| Level | What it is | Moves by |
-|---|---|---|
-| Horizon | Why: a demand or outcome worth pursuing | its own flow (`flow-horizon`), or rolling up its children |
-| Arc | A body of work toward a horizon | its own flow (`flow-arc`), or rolling up its children |
-| Day | One shippable change that lives a full day, sunrise to midnight | its flow (feature, bug, …) |
-| Slice | A thin end-to-end piece of a day, one fresh builder session | its flow (usually lite) |
-| Spark | A small to-do inside a slice or day | a checkbox |
+### Hierarchy: horizon › arc › ray › slice › spark
+| Level | What it is | Its sunrise to midnight spans | Moves by |
+|---|---|---|---|
+| Horizon | Why: a demand or outcome worth pursuing | quarters | its own flow (`flow-horizon`), or rolling up its children |
+| Arc | A body of work toward a horizon | weeks | its own flow (`flow-arc`), or rolling up its children |
+| Ray | One shippable change toward an arc or horizon | days | its flow (feature, bug, …) |
+| Slice | A thin end-to-end piece of a ray, one fresh builder session | hours | its flow (usually lite) |
+| Spark | A small to-do inside a slice or ray | (none: a checkbox) | a checkbox |
 
-Levels only go down, and any level can be skipped: a day can sit directly under a horizon.
+Levels only go down, and any level can be skipped: a ray can sit directly under a horizon.
 Every level but a spark lives the same sunrise-to-midnight; only the scope and grain change. A horizon
 bets on a demand (G1), maps it and splits it into arcs (`arcs.md`, G2), delivers the arcs (noon: done when
 they all are, then a goldfish verify and an "Accepted" gate), and measures the outcome (G5). An arc does the
-same with days (`days.md`), a day with slices (`slices.md`): "Create arcs/days/slices" turns the plan doc
+same with rays (`rays.md`), a ray with slices (`slices.md`): "Create arcs/rays/slices" turns the plan doc
 into child items one level down. A horizon or arc created with "No flow" just rolls up instead: as far along
 as its least advanced open child, and done when all of them are.
-Sparks are a checklist inside their day or slice: they don't hold the day back, because the day's flow decides when it's done.
-- **Map** shows the project top-down (the tree, with progress per phase) or bottom-up (each open day or slice with its chain of reasons).
+The lite flow a slice runs is the same day in miniature, over hours: sunrise is one line on why
+(a slice starts with its parent filled in), morning the ticket with an example, noon build, verify and G3,
+sunset one line on how it behaves in use after merge, midnight an optional 3-line retro.
+Sparks are a checklist inside their ray or slice: they don't hold the ray back, because the ray's flow decides when it's done.
+- **Map** shows the project top-down (the tree, with progress per phase) or bottom-up (each open ray or slice with its chain of reasons).
   Work that no horizon explains is flagged.
 - The **board** filters by level and by horizon or arc.
 - Each item shows its ancestry and can be moved under another parent.
@@ -85,16 +88,16 @@ Sparks are a checklist inside their day or slice: they don't hold the day back, 
 - **Sidebar:** every open work item you are involved in, across projects: ones you created, are assigned to,
   wrote in, or where a gate waits for one of your roles ("Needs you" first). Search, or switch to "All" to include finished work.
 - **Chats:** **New chat** starts a conversation with the elephant in a project, about no work item in particular.
-  Ask it to frame a horizon, split one into arcs, add days, or fix a doc. It sees the project's open work items as a tree,
+  Ask it to frame a horizon, split one into arcs, add rays, or fix a doc. It sees the project's open work items as a tree,
   the glossary and ADRs, and the docs of any work item you mention by key (`HEL-12`). A chat is private to you.
 - **Thread:** the item's thread with the elephant (pick a skill such as `grill`), live, with "Save to artifact".
-- **Proposals:** in a chat or a thread, the elephant can propose changes: create horizons, arcs, days, slices or sparks
+- **Proposals:** in a chat or a thread, the elephant can propose changes: create horizons, arcs, rays, slices or sparks
   (nested in one go), update a work item's title, summary or parent, and write or append to docs (a work item's, or
   project docs such as `/GLOSSARY.md`). They show as a card under its message, and nothing changes until someone with
   edit access presses **Apply**. It runs with your rights, every doc write is a new version, and each change succeeds or fails
   on its own. Gates and steps are never proposals: humans own the gates. It works with every AI provider, the offline
   mock included: there, write one change per line, like `create horizon: …`, `create arc: …` (it goes under the horizon above),
-  `create day: … under HEL-4` or `write brief.md on HEL-4: …`.
+  `create ray: … under HEL-4` or `write brief.md on HEL-4: …`.
 - **Details:** the active step, all steps by phase, docs (open one in place of the chat), references, pull requests,
   parent and child items (each with its own thread) and recent agent runs.
 
@@ -171,7 +174,7 @@ item (Links tab), or to the whole project (Sources page). Helion keeps a snapsho
 marked "for agents" reach every agent working on that item **and everything under it**, so a spec page
 attached to a horizon is read by the builder of a slice three levels down. The goldfish never gets them
 (it reviews cold); to put a page in front of gates and reviews, **import** it as a document (for example a
-BA's Confluence spec becomes the day's `spec.md`, re-importable when the page changes).
+BA's Confluence spec becomes the ray's `spec.md`, re-importable when the page changes).
 
 **Work areas** say which work sources an item changes (backend, mobile). Children inherit them, and agents
 and harnesses are told to change code or tickets only there.
@@ -247,7 +250,7 @@ pushes and streams its log into the run card. Helion then:
 2. Sign up, **New project** with a one-line description.
 3. **Sources → Repositories created by Helion**: connect GitHub, Propose, Create.
 4. **Settings → AI providers**: add OpenRouter or Anthropic for real drafts and reviews (a different model for the goldfish). Optional: **Runners → Default harness** Claude Code.
-5. New **day** (lite flow): run the elephant on the ticket, edit, **Mark done**.
+5. New **ray** (lite flow): run the elephant on the ticket, edit, **Mark done**.
 6. **Build**: watch the log, then open the pull request on GitHub.
 7. **Goldfish verify**: its report appears in Helion and on the PR. Reject G3 with a reason to see a second iteration on the same PR; approve it to merge.
 

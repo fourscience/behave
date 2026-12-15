@@ -1,7 +1,7 @@
 // Workspace: one place to work with the AI. A sidebar of your chats and the work items you are involved in,
 // the chat or the item's thread with the elephant in the middle, and everything attached to an item on the side
 // (steps, docs, references, pull requests, related work, agent runs). In a chat the elephant proposes
-// new horizons, arcs and days or doc changes, and you apply them.
+// new horizons, arcs and rays or doc changes, and you apply them.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, NavLink, useNavigate, useParams, useSearchParams } from 'react-router';
 import { useMutation, useQuery } from '@tanstack/react-query';
@@ -142,7 +142,7 @@ function Welcome() {
         <MessagesSquare size={28} className="mx-auto text-stone-300" />
         <h2 className="mt-2 text-lg font-semibold">Start a chat, or pick a work item</h2>
         <p className="mt-1 text-sm text-stone-500">
-          In a new chat, tell the elephant what you want: it proposes horizons, arcs and days, or changes to docs, and you apply them.
+          In a new chat, tell the elephant what you want: it proposes horizons, arcs and rays, or changes to docs, and you apply them.
           Each work item also has its own thread, with its steps, docs, references and pull requests beside it.
         </p>
         <div className="mt-4 flex justify-center"><NewChatButton primary /></div>
@@ -176,7 +176,7 @@ function ChatList({ active, needle }: { active?: string; needle: string }) {
         <NewChatButton />
       </div>
       <ErrorText error={chats.error} />
-      {chats.data && !shown.length && !needle && <p className="px-3 pb-2 text-xs text-stone-500">Start a chat to plan with the elephant: it can create horizons, arcs and days, and update docs.</p>}
+      {chats.data && !shown.length && !needle && <p className="px-3 pb-2 text-xs text-stone-500">Start a chat to plan with the elephant: it can create horizons, arcs and rays, and update docs.</p>}
       <ul>
         {shown.map((c) => (
           <li key={c.id}>
@@ -271,7 +271,7 @@ function ChatView({ id }: { id: string }) {
             {msgs.data?.length === 0 && (
               <div className="rounded-lg bg-white p-4 text-sm text-stone-600 ring-1 ring-stone-200">
                 <p>Tell the elephant what you want in <b>{c.project.name}</b>. It sees the project's open work items and glossary, and the docs of any item you mention by key (like {c.project.key}-12).</p>
-                <p className="mt-1">When it wants to create horizons, arcs or days, or change a doc, it proposes the change. Nothing happens until you press <b>Apply</b>.</p>
+                <p className="mt-1">When it wants to create horizons, arcs or rays, or change a doc, it proposes the change. Nothing happens until you press <b>Apply</b>.</p>
                 {canEdit && <div className="mt-3 flex flex-wrap gap-1.5">{starters.map((t) => <button key={t} className="chip bg-stone-100 text-stone-700 hover:bg-stone-200" onClick={() => setBody(t)}>{t.trim()}</button>)}</div>}
               </div>
             )}

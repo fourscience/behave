@@ -215,7 +215,8 @@ describe('helion core loop', () => {
 
   it('noon loops: a rejected G3 sends the work back to build with the reason for the builder', async () => {
     const w = (await call('dev', 'POST', '/api/projects/HEL/work-items', { title: 'Retry button', flow_key: 'flow-lite' })).body;
-    expect(w.stage).toBe('plan');
+    expect(w.stage).toBe('discover');
+    await call('dev', 'POST', `/api/work-items/${w.id}/steps/why`, { status: 'done' });
     await call('dev', 'POST', `/api/work-items/${w.id}/steps/ticket`, { status: 'done' });
     const built = await call('dev', 'POST', `/api/work-items/${w.id}/steps/build`, { status: 'done' });
     expect(built.body.stage).toBe('verify');
@@ -235,6 +236,22 @@ describe('helion core loop', () => {
 
     const b = await call('dev', 'POST', `/api/work-items/${w.id}/runs`, { stepId: 'build' });
     expect(b.body.context.documents.map((d: { path: string }) => d.path)).toContain('iterations.md');
+  });
+
+  it('lite has a small sunrise and sunset: why first, done only once it was checked in use', async () => {
+    const w = (await call('dev', 'POST', '/api/projects/HEL/work-items', { title: 'Copy fix', flow_key: 'flow-lite' })).body;
+    const d = (await call('dev', 'GET', `/api/work-items/${w.id}`)).body;
+    expect(d.steps.find((s: { step_id: string }) => s.step_id === 'why').status).toBe('active');
+    const ticket = d.artifacts.find((a: { path: string }) => a.path === 'ticket.md');
+    const content = (await call('dev', 'GET', `/api/artifacts/${ticket.id}`)).body.content;
+    expect(content).toContain('## Why');
+    expect(content).toContain('## Checked in use');
+    await sql`update work_item_steps set status = 'done' where work_item_id = ${w.id} and step_id in ('why', 'ticket', 'build', 'verify', 'g3')`;
+    await sql`update gates set status = 'approved' where work_item_id = ${w.id}`;
+    const merged = await call('dev', 'POST', `/api/work-items/${w.id}/steps/build`, { status: 'done' });
+    expect(merged.body).toMatchObject({ stage: 'learn', status: 'active' });
+    const checked = await call('dev', 'POST', `/api/work-items/${w.id}/steps/check`, { status: 'done' });
+    expect(checked.body).toMatchObject({ stage: 'done', status: 'done' });
   });
 
   it('iterating a sliced feature adds a fix slice instead of reopening finished slices', async () => {
@@ -260,35 +277,35 @@ describe('helion core loop', () => {
     expect((await call('dev', 'POST', `/api/work-items/${f.id}/iterate`, { reason: '' })).status).toBe(400);
   });
 
-  it('hierarchy: horizon > arc > day > slice > spark, rolled up bottom-up', async () => {
+  it('hierarchy: horizon > arc > ray > slice > spark, rolled up bottom-up', async () => {
     const post = async (body: object) => (await call('po', 'POST', '/api/projects/HEL/work-items', body)).body;
     const horizon = await post({ title: 'Teams trust what ships', level: 'horizon', flow_key: 'none' });
     expect(horizon).toMatchObject({ level: 'horizon', flow_key: 'none' });
     const arc = await post({ title: 'Offline-first editing', parent_id: horizon.id, flow_key: 'none' });
     expect(arc.level).toBe('arc');
-    const day = await post({ title: 'Queue edits while offline', flow_key: 'flow-feature', parent_id: arc.id });
-    expect(day.level).toBe('day');
-    const slice = await post({ title: 'Persist the queue', flow_key: 'flow-lite', parent_id: day.id });
+    const ray = await post({ title: 'Queue edits while offline', flow_key: 'flow-feature', parent_id: arc.id });
+    expect(ray.level).toBe('ray');
+    const slice = await post({ title: 'Persist the queue', flow_key: 'flow-lite', parent_id: ray.id });
     expect(slice.level).toBe('slice');
     const spark = await post({ title: 'Pick a storage key', parent_id: slice.id });
     expect(spark).toMatchObject({ level: 'spark', flow_key: 'none', stage: 'build' });
 
     // Levels only go down.
-    expect((await call('po', 'POST', '/api/projects/HEL/work-items', { title: 'x', level: 'arc', parent_id: day.id })).status).toBe(400);
+    expect((await call('po', 'POST', '/api/projects/HEL/work-items', { title: 'x', level: 'arc', parent_id: ray.id })).status).toBe(400);
     // Containers roll up: the horizon is as far along as its least advanced open child.
     let h = (await call('po', 'GET', `/api/work-items/${horizon.id}`)).body;
     expect(h.stage).toBe('discover');
     expect(h.children.map((c: { id: string }) => c.id)).toEqual([arc.id]);
     // Only sparks are ticked; ticking it rolls up.
-    expect((await call('po', 'PATCH', `/api/work-items/${day.id}`, { status: 'done' })).status).toBe(400);
+    expect((await call('po', 'PATCH', `/api/work-items/${ray.id}`, { status: 'done' })).status).toBe(400);
     expect((await call('po', 'PATCH', `/api/work-items/${spark.id}`, { status: 'done' })).status).toBe(200);
     expect((await call('po', 'GET', `/api/work-items/${spark.id}`)).body).toMatchObject({ status: 'done', stage: 'done' });
     // Bottom-up: a spark knows its whole why chain.
     const s = (await call('po', 'GET', `/api/work-items/${spark.id}`)).body;
-    expect(s.ancestors.map((a: { level: string }) => a.level)).toEqual(['horizon', 'arc', 'day', 'slice']);
+    expect(s.ancestors.map((a: { level: string }) => a.level)).toEqual(['horizon', 'arc', 'ray', 'slice']);
     // Re-parenting checks levels and cycles.
     expect((await call('po', 'PATCH', `/api/work-items/${arc.id}`, { parent_id: slice.id })).status).toBe(400);
-    expect((await call('po', 'PATCH', `/api/work-items/${day.id}`, { parent_id: horizon.id })).status).toBe(200);
+    expect((await call('po', 'PATCH', `/api/work-items/${ray.id}`, { parent_id: horizon.id })).status).toBe(200);
     h = (await call('po', 'GET', `/api/work-items/${horizon.id}`)).body;
     expect(h.children).toHaveLength(2);
     // Roll-up containers have no board stage of their own.
@@ -406,11 +423,11 @@ describe('helion core loop', () => {
     expect((await call('po', 'POST', `/api/work-items/${h.id}/links`, { kind: 'github_pr', ref: '1' })).status).toBe(400);
     // Areas name work sources only, and children inherit them.
     expect((await call('po', 'POST', '/api/projects/HEL/work-items', { title: 'x', areas: ['specs'] })).status).toBe(400);
-    const day = (await call('po', 'POST', '/api/projects/HEL/work-items', { title: 'Pay with saved card', flow_key: 'flow-feature', parent_id: h.id, level: 'day' })).body;
-    let d = (await call('po', 'GET', `/api/work-items/${day.id}`)).body;
+    const ray = (await call('po', 'POST', '/api/projects/HEL/work-items', { title: 'Pay with saved card', flow_key: 'flow-feature', parent_id: h.id, level: 'ray' })).body;
+    let d = (await call('po', 'GET', `/api/work-items/${ray.id}`)).body;
     expect(d.effective_areas).toEqual({ areas: ['backend', 'frontend'], from: `horizon #${h.number}` });
 
-    // A BA's Confluence page, attached to the horizon, is read by agents working on the day below it.
+    // A BA's Confluence page, attached to the horizon, is read by agents working on the ray below it.
     const page = { id: '123', title: 'Checkout rules', version: { number: 7 }, space: { key: 'SPEC' }, _links: { webui: '/spaces/SPEC/pages/123/Checkout+rules' },
       body: { storage: { value: '<h2>Rules</h2><p>Cards are saved only with consent.</p>' } } };
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
@@ -421,25 +438,25 @@ describe('helion core loop', () => {
       const l = await call('po', 'POST', `/api/work-items/${h.id}/links`, { source: 'specs', ref: 'https://acme.atlassian.net/wiki/spaces/SPEC/pages/123/Checkout+rules' });
       expect(l.status).toBe(200);
       expect(l.body).toMatchObject({ kind: 'confluence_page', external_id: '123', title: 'Checkout rules', state: 'v7', in_context: true });
-      d = (await call('po', 'GET', `/api/work-items/${day.id}`)).body;
+      d = (await call('po', 'GET', `/api/work-items/${ray.id}`)).body;
       expect(d.inherited_refs.map((r: { title: string; origin: string }) => [r.title, r.origin])).toEqual([['Checkout rules', `horizon #${h.number}`]]);
 
-      const run = await call('po', 'POST', `/api/work-items/${day.id}/runs`, { stepId: 'frame' });
+      const run = await call('po', 'POST', `/api/work-items/${ray.id}/runs`, { stepId: 'frame' });
       await waitFor(async () => (await call('po', 'GET', `/api/runs/${run.body.id}`)).body.status !== 'running');
       const ctx = (await call('po', 'GET', `/api/runs/${run.body.id}`)).body.context;
       expect(ctx.documents.map((x: { path: string }) => x.path)).toContain('ref/specs/checkout-rules.md');
-      const gf = await call('po', 'POST', `/api/work-items/${day.id}/runs`, { stepId: 'review-brief' });
+      const gf = await call('po', 'POST', `/api/work-items/${ray.id}/runs`, { stepId: 'review-brief' });
       await waitFor(async () => (await call('po', 'GET', `/api/runs/${gf.body.id}`)).body.status !== 'running');
       const gctx = (await call('po', 'GET', `/api/runs/${gf.body.id}`)).body.context;
       expect(gctx.documents.map((x: { path: string }) => x.path)).not.toContain('ref/specs/checkout-rules.md');
       expect(gctx.excluded).toContain('ref/specs/checkout-rules.md');
 
-      // Attach to the day too and import it as the day's spec: now it is a Helion doc the goldfish may review.
-      const dl = await call('po', 'POST', `/api/work-items/${day.id}/links`, { source: 'specs', ref: '123' });
+      // Attach to the ray too and import it as the ray's spec: now it is a Helion doc the goldfish may review.
+      const dl = await call('po', 'POST', `/api/work-items/${ray.id}/links`, { source: 'specs', ref: '123' });
       const imp = await call('po', 'POST', `/api/links/${dl.body.id}/import`, { path: 'spec.md' });
       expect(imp.body.path).toBe('spec.md');
-      d = (await call('po', 'GET', `/api/work-items/${day.id}`)).body;
-      const spec = d.artifacts.find((a: { path: string; work_item_id: string }) => a.path === 'spec.md' && a.work_item_id === day.id);
+      d = (await call('po', 'GET', `/api/work-items/${ray.id}`)).body;
+      const spec = d.artifacts.find((a: { path: string; work_item_id: string }) => a.path === 'spec.md' && a.work_item_id === ray.id);
       const content = (await call('po', 'GET', `/api/artifacts/${spec.id}`)).body.content as string;
       expect(content).toContain('Imported from https://acme.atlassian.net/wiki/spaces/SPEC/pages/123/Checkout+rules (v7)');
       expect(content).toContain('## Rules');
