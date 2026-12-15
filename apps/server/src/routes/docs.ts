@@ -192,13 +192,14 @@ export function docRoutes(app: FastifyInstance) {
     return rows.map((r) => ({ ...r, env_key: (r.kind === 'anthropic' && !!config.anthropicApiKey) || (r.kind === 'openai' && !!config.openaiApiKey) || (r.kind === 'copilot' && !!config.copilotGithubToken), defaults: DEFAULT_MODELS[r.kind as keyof typeof DEFAULT_MODELS] }));
   });
 
-  // Copilot and the mock have no base URL: a value left over from another kind must not fail the form. Blank means none.
-  const NO_BASE_URL = ['copilot', 'mock'];
+  // The mock has no base URL: a value left over from another kind must not fail the form. Blank means none.
+  // For Copilot the field is the GitHub Enterprise host, so a bare host (octocorp.ghe.com) is accepted.
   const cleanBaseUrl = (v: unknown) => {
     if (!v || typeof v !== 'object') return v;
     const b = v as { kind?: string; base_url?: unknown };
-    const url = typeof b.base_url === 'string' ? b.base_url.trim() : b.base_url;
-    return { ...b, base_url: NO_BASE_URL.includes(b.kind ?? '') || url === '' ? null : url };
+    let url = typeof b.base_url === 'string' ? b.base_url.trim() : b.base_url;
+    if (b.kind === 'copilot' && typeof url === 'string' && url && !/^https?:\/\//i.test(url)) url = `https://${url}`;
+    return { ...b, base_url: b.kind === 'mock' || url === '' ? null : url };
   };
   const providerBody = z.preprocess(cleanBaseUrl, z.object({
     name: z.string().min(1),

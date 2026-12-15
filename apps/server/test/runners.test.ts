@@ -189,16 +189,19 @@ describe('harnesses and runners', () => {
     expect(d.links.find((l: { kind: string }) => l.kind === 'github_pr').state).toBe('merged');
   });
 
-  it('a Copilot provider saves with a base URL left over from another kind; blank base URLs mean none', async () => {
-    const p = await call('dev', 'POST', '/api/projects/DEMO/providers', { name: 'Copilot', kind: 'copilot', base_url: 'api.githubcopilot.com', api_key: 'ghp_test', models: {} });
+  it('a Copilot provider takes a bare GitHub Enterprise host; the mock drops leftovers; blank base URLs mean none', async () => {
+    const p = await call('dev', 'POST', '/api/projects/DEMO/providers', { name: 'Copilot', kind: 'copilot', base_url: ' octocorp.ghe.com ', api_key: 'ghp_test', models: {} });
+    expect(p.status).toBe(200);
+    const mock = await call('dev', 'POST', '/api/projects/DEMO/providers', { name: 'Mock', kind: 'mock', base_url: 'left over', models: {} });
+    expect(mock.status).toBe(200);
     expect(p.status).toBe(200);
     const blank = await call('dev', 'POST', '/api/projects/DEMO/providers', { name: 'OpenAI', kind: 'openai', base_url: '  ', models: {} });
     expect(blank.status).toBe(200);
     const bad = await call('dev', 'POST', '/api/projects/DEMO/providers', { name: 'Bad', kind: 'openai_compatible', base_url: 'not a url', models: {} });
     expect(bad.status).toBe(400);
-    const rows = await sql`select kind, base_url from ai_providers where id in (${p.body.id}, ${blank.body.id}) order by kind`;
-    expect(rows.map((r) => r.base_url)).toEqual([null, null]);
-    await sql`delete from ai_providers where id in (${p.body.id}, ${blank.body.id})`;
+    const rows = await sql`select kind, base_url from ai_providers where id in (${p.body.id}, ${mock.body.id}, ${blank.body.id}) order by kind`;
+    expect(rows.map((r) => [r.kind, r.base_url])).toEqual([['copilot', 'https://octocorp.ghe.com'], ['mock', null], ['openai', null]]);
+    await sql`delete from ai_providers where id in (${p.body.id}, ${mock.body.id}, ${blank.body.id})`;
   });
 
   it('the builtin harness drives any OpenAI-compatible model (OpenRouter) through tools', async () => {
