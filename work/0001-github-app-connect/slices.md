@@ -4,7 +4,7 @@ Spec: [spec.md](spec.md). The order puts the riskiest assumption first: one `tok
 breaking today's token sources. Each slice runs in its own fresh builder context, test-first, and then goes through goldfish
 verify and G3. Flaky baseline: `apps/server/test/flow.test.ts` (around :156) failed once in 3 runs before any change.
 
-## S1. Admin creates the GitHub App (tier: risky)
+## S1. Admin creates the GitHub App (tier: risky). G3 approved 2026-12-15
 - Why: R1. Nothing else can be demoed without an app.
 - Server:
   - migration: `instance_secrets` and `oauth_states`
@@ -38,7 +38,7 @@ verify and G3. Flaky baseline: `apps/server/test/flow.test.ts` (around :156) fai
   - `source.added` detail
   - the sources list gains `github_app`
 - Web: *Connect GitHub*, the picker, the source card (connected, disconnected, *Reconnect*), and the edit form for installation sources.
-- Examples: E2.1 to E2.11, E6.5, and the rest of E1.8.
+- Examples: E2.1 to E2.12, E6.5, and the rest of E1.8.
 - Blocked by: S2.
 
 ## S4. Runner push tokens and refresh (tier: risky)

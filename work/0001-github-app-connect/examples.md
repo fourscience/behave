@@ -64,6 +64,10 @@ The person always authorizes on GitHub as themselves (`/login/oauth/authorize`),
 
 - **E2.11** Given sources are added, then each new source logs one `source.added` activity with `detail: {kind: 'github', via: 'app'}`
   (token sources log `via: 'token'`; reattaches log `source.reconnected`). These rows feed the success measure.
+- **E2.12** Given the app is configured, when a project admin chooses *Use a token instead* and submits owner, repo and a token, then a token
+  source is created exactly as today (same form, same fields, same `POST /sources`), and it behaves as today (E4.3). Connecting by hand
+  stays available for every project, whether or not an app exists (PO decision at S1 G3, 2026-12-15).
+
 ## R3. Installation sources can't be forged or re-pointed
 `GITHUB_URL` (default `https://github.com`) and `GITHUB_API_URL` (default `https://api.github.com`) are instance settings
 (environment variables). Helion uses them for the manifest, OAuth, token minting, every call on an installation source and its clone URL.
