@@ -15,6 +15,7 @@
     "@fastify/cookie": "^11.1.5",
     "@fastify/static": "^8.3.0",
     "@fastify/websocket": "^11.3.8",
+    "@github/copilot-sdk": "^1.0.34",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "bcryptjs": "^3.0.3",
     "fastify": "^5.12.9",

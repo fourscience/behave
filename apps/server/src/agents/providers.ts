@@ -1,7 +1,10 @@
 // AI providers. Each streams text deltas and reports token usage.
 // - anthropic: official SDK, Claude models by tier
 // - openai / openai_compatible: Chat Completions over fetch (OpenAI, Azure, Ollama, OpenRouter, LM Studio...)
+// - copilot: GitHub Copilot through @github/copilot-sdk, authenticated with a Copilot-enabled GitHub token
 // - mock: offline, deterministic drafts and lint-style reviews so the whole flow works without keys
+import os from 'node:os';
+import path from 'node:path';
 import Anthropic from '@anthropic-ai/sdk';
 import { config } from '../config.ts';
 import { decrypt } from '../crypto.ts';
@@ -10,7 +13,7 @@ export type Tier = 'strong' | 'mid' | 'fast';
 export type ProviderRow = {
   id: string;
   name: string;
-  kind: 'anthropic' | 'openai' | 'openai_compatible' | 'mock';
+  kind: 'anthropic' | 'openai' | 'openai_compatible' | 'copilot' | 'mock';
   base_url: string | null;
   models: Partial<Record<Tier, string>>;
   api_key_enc: string | null;
@@ -40,6 +43,8 @@ export const DEFAULT_MODELS: Record<ProviderRow['kind'], Record<Tier, string>> =
   anthropic: { strong: 'claude-opus-5-5', mid: 'claude-sonnet-5-5', fast: 'claude-haiku-5-5' },
   openai: { strong: 'gpt-5', mid: 'gpt-5-mini', fast: 'gpt-5-nano' },
   openai_compatible: { strong: 'llama3.1', mid: 'llama3.1', fast: 'llama3.1' },
+  // "auto" lets Copilot route within the models the token's plan allows; set explicit ids per tier to pin one.
+  copilot: { strong: 'auto', mid: 'auto', fast: 'auto' },
   mock: { strong: 'mock-strong', mid: 'mock-mid', fast: 'mock-fast' },
 };
 
@@ -53,6 +58,7 @@ export async function generate(p: ProviderRow, input: GenerateInput): Promise<Ge
   const model = modelFor(p, input.tier);
   if (p.kind === 'mock') return mockGenerate(model, input);
   if (p.kind === 'anthropic') return anthropicGenerate(p, model, input);
+  if (p.kind === 'copilot') return copilotGenerate(p, model, input);
   return openaiGenerate(p, model, input);
 }
 
@@ -117,6 +123,73 @@ async function openaiGenerate(p: ProviderRow, model: string, input: GenerateInpu
     }
   }
   return { text, model, tokensIn: usage.prompt_tokens, tokensOut: usage.completion_tokens };
+}
+
+// ---------- GitHub Copilot (SDK) ----------
+
+// One Copilot runtime per token, started on first use and kept for later calls.
+const copilotClients = new Map<string, Promise<import('@github/copilot-sdk').CopilotClient>>();
+
+function copilotClient(token: string) {
+  let c = copilotClients.get(token);
+  if (!c) {
+    c = (async () => {
+      const { CopilotClient } = await import('@github/copilot-sdk');
+      // "empty" mode: no ~/.copilot defaults, no logged-in user; this is a multi-user server.
+      const client = new CopilotClient({
+        mode: 'empty',
+        baseDirectory: path.join(os.tmpdir(), 'helion-copilot'),
+        gitHubToken: token,
+        useLoggedInUser: false,
+        logLevel: 'error',
+      });
+      await client.start();
+      return client;
+    })();
+    c.catch(() => copilotClients.delete(token));
+    copilotClients.set(token, c);
+  }
+  return c;
+}
+
+/** Folds earlier turns into one prompt: each call is a fresh session, so the transcript has to travel with it. */
+export function copilotPrompt(messages: ChatTurn[]) {
+  if (messages.length === 1) return messages[0].content;
+  const earlier = messages.slice(0, -1).map((m) => `<${m.role}>\n${m.content}\n</${m.role}>`).join('\n\n');
+  return `<conversation>\n${earlier}\n</conversation>\n\n${messages[messages.length - 1].content}`;
+}
+
+const AUTO_TIER: Record<Tier, 'intelligence' | 'balance' | 'efficiency'> = { strong: 'intelligence', mid: 'balance', fast: 'efficiency' };
+
+async function copilotGenerate(p: ProviderRow, model: string, input: GenerateInput): Promise<GenerateResult> {
+  const token = decrypt(p.api_key_enc) ?? config.copilotGithubToken;
+  if (!token) throw new Error(`${p.name}: no GitHub token. Add a Copilot-enabled token to the provider or set COPILOT_GITHUB_TOKEN.`);
+  const client = await copilotClient(token);
+  // A plain chat turn: our system prompt replaces Copilot's, and no tools, so it cannot touch the server's files.
+  const session = await client.createSession({
+    model,
+    streaming: true,
+    systemMessage: { mode: 'replace', content: input.system },
+    availableTools: [],
+    infiniteSessions: { enabled: false },
+    enableSessionStore: false,
+    ...(model === 'auto' ? { capi: { autoTier: AUTO_TIER[input.tier] } } : { reasoningEffort: EFFORT[input.tier] }),
+  });
+  let tokensIn = 0;
+  let tokensOut = 0;
+  let served = model;
+  try {
+    session.on('assistant.message_delta', (e) => input.onDelta(e.data.deltaContent));
+    session.on('assistant.usage', (e) => {
+      tokensIn += e.data.inputTokens ?? 0;
+      tokensOut += e.data.outputTokens ?? 0;
+      if (e.data.model) served = e.data.model;
+    });
+    const msg = await session.sendAndWait({ prompt: copilotPrompt(input.messages) }, 10 * 60_000);
+    return { text: msg?.data.content ?? '', model: served, tokensIn, tokensOut };
+  } finally {
+    await session.disconnect().catch(() => undefined);
+  }
 }
 
 // ---------- offline mock ----------
