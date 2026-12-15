@@ -24,6 +24,10 @@ const FIELDS: Record<SourceKind, KindDef> = {
     label: 'Bitbucket repository', secret: 'App password or access token', purposes: ['context', 'work'],
     fields: [['workspace', 'Workspace'], ['repo_slug', 'Repository slug'], ['base_branch', 'Base branch (optional)'], ['username', 'Username (for app passwords; empty for access tokens)']],
     help: 'Code lives here: files for agents, pull request diffs for the goldfish.',
+    selfHosted: {
+      secret: 'HTTP access token (or password, with a username)',
+      fields: [['base_url', 'Base URL, with any context path (https://git.example.com/bitbucket)'], ['project_key', 'Project key'], ['repo_slug', 'Repository slug'], ['base_branch', 'Base branch (optional)'], ['username', 'Username (for a password; empty for an access token)']],
+    },
   },
   jira: {
     label: 'Jira project', secret: 'API token', purposes: ['context', 'tracker'],
@@ -122,7 +126,7 @@ function SourceCard({ s, isAdmin, webhook }: { s: Source; isAdmin: boolean; webh
   const inv = () => queryClient.invalidateQueries({ queryKey: ['sources'] });
   const test = useMutation({ mutationFn: () => api<{ message: string }>(`/api/projects/${key}/sources/${s.id}/test`, { body: {} }) });
   const remove = useMutation({ mutationFn: () => api(`/api/projects/${key}/sources/${s.id}`, { method: 'DELETE' }), onSuccess: inv });
-  const where = s.kind === 'github' ? `${s.config.owner}/${s.config.repo}` : s.kind === 'bitbucket' ? `${s.config.workspace}/${s.config.repo_slug}` : s.kind === 'jira' ? `${s.config.base_url} · ${s.config.project_key}` : `${s.config.base_url}${s.config.space_key ? ` · ${s.config.space_key}` : ''}`;
+  const where = s.kind === 'github' ? `${s.config.owner}/${s.config.repo}` : s.kind === 'bitbucket' ? (s.config.hosting === 'datacenter' ? `${s.config.base_url} · ${s.config.project_key}/${s.config.repo_slug}` : `${s.config.workspace}/${s.config.repo_slug}`) : s.kind === 'jira' ? `${s.config.base_url} · ${s.config.project_key}` : `${s.config.base_url}${s.config.space_key ? ` · ${s.config.space_key}` : ''}`;
   if (editing) return <SourceForm kind={s.kind} existing={s} onDone={() => { setEditing(false); inv(); }} />;
   return (
     <div className="card p-4">

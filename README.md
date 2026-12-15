@@ -185,12 +185,14 @@ and harnesses are told to change code or tickets only there.
   repositories, and the sync PR.
 - **Jira (Cloud, or self-hosted Data Center / Server)**: push items and children, link issues, read and
   search issues.
-- **Bitbucket Cloud**: push items, link PRs, read files.
+- **Bitbucket (Cloud, or self-hosted Data Center / Server)**: link PRs (the goldfish verifies the diff),
+  read files. Cloud can also take pushed items as issues. Self-hosted Bitbucket has no issue tracker,
+  so push to Jira.
 - **Confluence (Cloud, or self-hosted Data Center / Server)**: search pages, attach them as
   references, import them as markdown (code blocks, tables, task lists and panels are converted).
-- **Self-hosted Atlassian**: on a Jira or Confluence source, set **Hosting** to *Self-hosted*, give the base
-  URL (with any context path, such as `https://wiki.example.com/confluence`) and a personal access token.
-  No account email is needed. The Helion server must be able to reach that URL. Self-hosted Jira shows
+- **Self-hosted Atlassian**: on a Jira, Confluence or Bitbucket source, set **Hosting** to *Self-hosted*, give
+  the base URL (with any context path, such as `https://wiki.example.com/confluence`) and a personal or HTTP
+  access token. No account email is needed. Bitbucket also takes the project key and repository slug. The Helion server must be able to reach that URL. Self-hosted Jira shows
   issue descriptions as wiki markup, so markdown from work items appears as plain text there, and long
   descriptions are cut at 32,000 characters. A Confluence source saved before this option, with no email,
   still works as before (`<base>/wiki`). If you switch it to Self-hosted, include `/wiki` in the base URL
