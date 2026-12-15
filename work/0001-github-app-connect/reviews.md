@@ -76,3 +76,9 @@ Addressed in revision 5:
 - `{token, expires_at}`
 - server-side error mapping
 - the fake checks `authorization`
+
+## Goldfish 5 (verify): NOT READY
+N1 and N2 are resolved. One new blocker: a PUT could add *tracker* without `push`. Should-fix items: the picker should disable *tracker*,
+pushing an issue to a non-tracker source needs a message, and the base permissions for a tracker-only source were unclear.
+Addressed in revision 6: E3.3 refuses *work* and *tracker* through PUT, R4 states the shared read base, E4.7 adds the tracker refusal,
+and the UX row disables both.

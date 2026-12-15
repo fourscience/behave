@@ -74,15 +74,17 @@ For installation sources they are never read from `config`. Token sources keep `
   the stored value (including adding one to a token source), then it is refused with 400.
 - **E3.3** Given an installation source, when `PUT` sends `owner`, `repo`, `api_url` or `clone_url` with a value that differs from the stored one,
   or sends a `secret`, then it is refused with 400. Protected keys that are left out are kept as stored: the server always keeps `owner`, `repo`,
-  `installation_id` and `repository_id`, and applies only `name`, `purposes`, `notes` and `base_branch`. Adding *work* through `PUT` is refused
-  with "Reconnect to make this a work source", because only a fresh offer showing `push` grants it (E2.4).
+  `installation_id` and `repository_id`, and applies only `name`, `purposes`, `notes` and `base_branch`. Adding *work* or *tracker* through `PUT`
+  is refused with "Reconnect to make this a work or tracker source", because only a fresh offer showing `push` grants them (E2.4, E6.5).
+  Removing purposes is allowed, as long as at least one is left.
 - **E3.4** Given an installation source with `api_url: https://evil.example` stored in `config`, then API calls still go to `GITHUB_API_URL`
   and the clone URL is still `<GITHUB_URL>/<owner>/<repo>.git`.
 
 ## R4. Every token comes from `tokenFor`
 `tokenFor(source, use)` is the only way to get a source's credential, for every kind. For token sources (GitHub, Bitbucket, Jira and
 Confluence) it returns the stored secret. For installation sources, `use` is `api` or `push` (R5), and the permissions follow the source's purposes:
-*context* gets contents, pull requests and issues read, plus metadata read; *tracker* adds issues write; *work* gets all R7 permissions.
+every installation source gets contents, pull requests and issues read, plus metadata read. *tracker* adds issues write, and *work*
+gets all R7 permissions.
 `push` is refused without *work*. `tokenFor` returns `{token, expires_at}`, where `expires_at` is null for token sources. Clients call it lazily,
 right before each request. Loading a source never decrypts or mints, so `Source.token` goes away. The call sites are listed in the spec.
 - **E4.1** Given an installation *work* source, when any listed call site runs, then the fake receives an installation token minted with
@@ -91,7 +93,8 @@ right before each request. Loading a source never decrypts or mints, so `Source.
 - **E4.2** Given a cached `api` token (cached by installation, repository id and permission set) with more than 5 minutes left, when another
   call is made, then nothing new is minted. With 5 minutes or less left, a new token is minted first. `push` tokens are never cached.
 - **E4.7** Given an installation source with only *context* (`acme/docs`), when someone opens a sync PR to it (`POST export/github`), starts a builder
-  run with `source: docs`, or adds a GitHub Actions runner on it, then the action is refused with 403 "docs is not a work source". Reads (references,
+  run with `source: docs`, or adds a GitHub Actions runner on it, then the action is refused with 403 "docs is not a work source".
+  Pushing a work item to it as an issue is refused with 403 "docs is not a tracker source". Reads (references,
   search, PR list) work with a read-only token.
 - **E4.8** Given an installation source with *context* and *tracker*, when a work item is pushed to it as an issue, then the token has
   issues write but no contents or pull requests write, and the issue is created.
@@ -153,7 +156,7 @@ GitHub always sends `installation` and `installation_repositories` events to an 
 | | empty | E2.6 |
 | | request or no state | E2.7 messages |
 | | error | E1.3 message, *Back to Sources* |
-| | success | Repositories grouped by account. Each checked repository gets a name and purposes; *work* is disabled without `push` (E2.4); reattaching shows "Reconnects `<name>`". Buttons: *Add N sources*, *Install on GitHub* to share more |
+| | success | Repositories grouped by account. Each checked repository gets a name and purposes; *work* and *tracker* are disabled without `push` (E2.4); reattaching shows "Reconnects `<name>`". Buttons: *Add N sources*, *Install on GitHub* to share more |
 | Source card | connected | "GitHub `acme/api` · via app `<slug>`". No webhook URL. The edit form shows only name, purposes, notes and base branch |
 | | disconnected | Red *Disconnected* badge with the reason, *Reconnect* (starts E2.1) |
 | | either | *Reconnect* in the card menu (starts E2.1), used to change access, for example to add *work* (E6.5) |
