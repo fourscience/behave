@@ -74,7 +74,7 @@ function ProviderForm({ p, onClose }: { p?: Provider; onClose: () => void }) {
   const key = useProjectKey();
   const [f, setF] = useState({ name: p?.name ?? 'Anthropic', kind: p?.kind ?? 'anthropic', base_url: p?.base_url ?? '', models: p?.models ?? {}, api_key: '' });
   const save = useMutation({
-    mutationFn: () => api(`/api/projects/${key}/providers${p ? `/${p.id}` : ''}`, { method: p ? 'PUT' : 'POST', body: { ...f, api_key: f.api_key || undefined } }),
+    mutationFn: () => api(`/api/projects/${key}/providers${p ? `/${p.id}` : ''}`, { method: p ? 'PUT' : 'POST', body: { ...f, base_url: f.kind === 'copilot' || f.kind === 'mock' ? '' : f.base_url.trim(), api_key: f.api_key || undefined } }),
     onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['providers'] }); onClose(); },
   });
   const placeholder: Record<string, Record<string, string>> = {

@@ -189,16 +189,24 @@ export function docRoutes(app: FastifyInstance) {
     const pid = await projectIdFromKey((req.params as { key: string }).key);
     await requireProject(req, pid);
     const rows = await sql`select id, name, kind, base_url, models, (api_key_enc is not null) as has_key, created_at from ai_providers where project_id = ${pid} order by created_at`;
-    return rows.map((r) => ({ ...r, env_key: (r.kind === 'anthropic' && !!config.anthropicApiKey) || (r.kind === 'openai' && !!config.openaiApiKey), defaults: DEFAULT_MODELS[r.kind as keyof typeof DEFAULT_MODELS] }));
+    return rows.map((r) => ({ ...r, env_key: (r.kind === 'anthropic' && !!config.anthropicApiKey) || (r.kind === 'openai' && !!config.openaiApiKey) || (r.kind === 'copilot' && !!config.copilotGithubToken), defaults: DEFAULT_MODELS[r.kind as keyof typeof DEFAULT_MODELS] }));
   });
 
-  const providerBody = z.object({
+  // Copilot and the mock have no base URL: a value left over from another kind must not fail the form. Blank means none.
+  const NO_BASE_URL = ['copilot', 'mock'];
+  const cleanBaseUrl = (v: unknown) => {
+    if (!v || typeof v !== 'object') return v;
+    const b = v as { kind?: string; base_url?: unknown };
+    const url = typeof b.base_url === 'string' ? b.base_url.trim() : b.base_url;
+    return { ...b, base_url: NO_BASE_URL.includes(b.kind ?? '') || url === '' ? null : url };
+  };
+  const providerBody = z.preprocess(cleanBaseUrl, z.object({
     name: z.string().min(1),
     kind: z.enum(['anthropic', 'openai', 'openai_compatible', 'copilot', 'mock']),
-    base_url: z.string().url().nullish().or(z.literal('')),
+    base_url: z.string().url().nullish(),
     models: z.object({ strong: z.string().optional(), mid: z.string().optional(), fast: z.string().optional() }).default({}),
     api_key: z.string().optional(),
-  });
+  }));
 
   app.post('/api/projects/:key/providers', async (req) => {
     const pid = await projectIdFromKey((req.params as { key: string }).key);
