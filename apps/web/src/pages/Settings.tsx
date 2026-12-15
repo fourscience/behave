@@ -74,7 +74,7 @@ function ProviderForm({ p, onClose }: { p?: Provider; onClose: () => void }) {
   const key = useProjectKey();
   const [f, setF] = useState({ name: p?.name ?? 'Anthropic', kind: p?.kind ?? 'anthropic', base_url: p?.base_url ?? '', models: p?.models ?? {}, api_key: '' });
   const save = useMutation({
-    mutationFn: () => api(`/api/projects/${key}/providers${p ? `/${p.id}` : ''}`, { method: p ? 'PUT' : 'POST', body: { ...f, base_url: f.kind === 'copilot' || f.kind === 'mock' ? '' : f.base_url.trim(), api_key: f.api_key || undefined } }),
+    mutationFn: () => api(`/api/projects/${key}/providers${p ? `/${p.id}` : ''}`, { method: p ? 'PUT' : 'POST', body: { ...f, base_url: f.kind === 'mock' ? '' : f.base_url.trim(), api_key: f.api_key || undefined } }),
     onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['providers'] }); onClose(); },
   });
   const placeholder: Record<string, Record<string, string>> = {
@@ -95,7 +95,7 @@ function ProviderForm({ p, onClose }: { p?: Provider; onClose: () => void }) {
             </select>
           </div>
         </div>
-        {f.kind !== 'mock' && f.kind !== 'copilot' && <div><label className="label">Base URL {f.kind === 'openai_compatible' ? '' : '(optional)'}</label><input className="input" placeholder={f.kind === 'openai_compatible' ? 'https://openrouter.ai/api/v1 (or http://localhost:11434/v1)' : ''} value={f.base_url} onChange={(e) => setF({ ...f, base_url: e.target.value })} /></div>}
+        {f.kind !== 'mock' && <div><label className="label">{f.kind === 'copilot' ? 'GitHub Enterprise host (optional; empty for github.com)' : `Base URL ${f.kind === 'openai_compatible' ? '' : '(optional)'}`}</label><input className="input" placeholder={f.kind === 'openai_compatible' ? 'https://openrouter.ai/api/v1 (or http://localhost:11434/v1)' : f.kind === 'copilot' ? 'your-tenant.ghe.com' : ''} value={f.base_url} onChange={(e) => setF({ ...f, base_url: e.target.value })} /></div>}
         {f.kind !== 'mock' && <div><label className="label">{f.kind === 'copilot' ? 'GitHub token (Copilot-enabled)' : 'API key'} {p?.has_key && '(leave empty to keep)'}</label><input className="input" type="password" value={f.api_key} onChange={(e) => setF({ ...f, api_key: e.target.value })} /></div>}
         <div className="grid gap-2 sm:grid-cols-3">
           {(['strong', 'mid', 'fast'] as const).map((t) => (

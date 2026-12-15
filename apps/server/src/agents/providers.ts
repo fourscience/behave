@@ -127,11 +127,19 @@ async function openaiGenerate(p: ProviderRow, model: string, input: GenerateInpu
 
 // ---------- GitHub Copilot (SDK) ----------
 
-// One Copilot runtime per token, started on first use and kept for later calls.
+// One Copilot runtime per token and GitHub host, started on first use and kept for later calls.
 const copilotClients = new Map<string, Promise<import('@github/copilot-sdk').CopilotClient>>();
 
-function copilotClient(token: string) {
-  let c = copilotClients.get(token);
+/** The GitHub Enterprise host (e.g. octocorp.ghe.com) from the provider's base URL; none means github.com. */
+export function copilotHost(baseUrl: string | null) {
+  if (!baseUrl) return undefined;
+  const host = new URL(/^https?:\/\//i.test(baseUrl) ? baseUrl : `https://${baseUrl}`).host;
+  return host === 'github.com' || host === 'api.github.com' ? undefined : host;
+}
+
+function copilotClient(token: string, host: string | undefined) {
+  const key = `${host ?? ''}\n${token}`;
+  let c = copilotClients.get(key);
   if (!c) {
     c = (async () => {
       const { CopilotClient } = await import('@github/copilot-sdk');
@@ -142,12 +150,14 @@ function copilotClient(token: string) {
         gitHubToken: token,
         useLoggedInUser: false,
         logLevel: 'error',
+        // The runtime reads the GitHub host from the environment; COPILOT_GH_HOST on the server is the fallback.
+        ...(host ? { env: { ...process.env, COPILOT_GH_HOST: host } } : {}),
       });
       await client.start();
       return client;
     })();
-    c.catch(() => copilotClients.delete(token));
-    copilotClients.set(token, c);
+    c.catch(() => copilotClients.delete(key));
+    copilotClients.set(key, c);
   }
   return c;
 }
@@ -164,7 +174,7 @@ const AUTO_TIER: Record<Tier, 'intelligence' | 'balance' | 'efficiency'> = { str
 async function copilotGenerate(p: ProviderRow, model: string, input: GenerateInput): Promise<GenerateResult> {
   const token = decrypt(p.api_key_enc) ?? config.copilotGithubToken;
   if (!token) throw new Error(`${p.name}: no GitHub token. Add a Copilot-enabled token to the provider or set COPILOT_GITHUB_TOKEN.`);
-  const client = await copilotClient(token);
+  const client = await copilotClient(token, copilotHost(p.base_url));
   // A plain chat turn: our system prompt replaces Copilot's, and no tools, so it cannot touch the server's files.
   const session = await client.createSession({
     model,
