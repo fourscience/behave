@@ -215,7 +215,8 @@ describe('helion core loop', () => {
 
   it('noon loops: a rejected G3 sends the work back to build with the reason for the builder', async () => {
     const w = (await call('dev', 'POST', '/api/projects/HEL/work-items', { title: 'Retry button', flow_key: 'flow-lite' })).body;
-    expect(w.stage).toBe('plan');
+    expect(w.stage).toBe('discover');
+    await call('dev', 'POST', `/api/work-items/${w.id}/steps/why`, { status: 'done' });
     await call('dev', 'POST', `/api/work-items/${w.id}/steps/ticket`, { status: 'done' });
     const built = await call('dev', 'POST', `/api/work-items/${w.id}/steps/build`, { status: 'done' });
     expect(built.body.stage).toBe('verify');
@@ -235,6 +236,22 @@ describe('helion core loop', () => {
 
     const b = await call('dev', 'POST', `/api/work-items/${w.id}/runs`, { stepId: 'build' });
     expect(b.body.context.documents.map((d: { path: string }) => d.path)).toContain('iterations.md');
+  });
+
+  it('lite has a small sunrise and sunset: why first, done only once it was checked in use', async () => {
+    const w = (await call('dev', 'POST', '/api/projects/HEL/work-items', { title: 'Copy fix', flow_key: 'flow-lite' })).body;
+    const d = (await call('dev', 'GET', `/api/work-items/${w.id}`)).body;
+    expect(d.steps.find((s: { step_id: string }) => s.step_id === 'why').status).toBe('active');
+    const ticket = d.artifacts.find((a: { path: string }) => a.path === 'ticket.md');
+    const content = (await call('dev', 'GET', `/api/artifacts/${ticket.id}`)).body.content;
+    expect(content).toContain('## Why');
+    expect(content).toContain('## Checked in use');
+    await sql`update work_item_steps set status = 'done' where work_item_id = ${w.id} and step_id in ('why', 'ticket', 'build', 'verify', 'g3')`;
+    await sql`update gates set status = 'approved' where work_item_id = ${w.id}`;
+    const merged = await call('dev', 'POST', `/api/work-items/${w.id}/steps/build`, { status: 'done' });
+    expect(merged.body).toMatchObject({ stage: 'learn', status: 'active' });
+    const checked = await call('dev', 'POST', `/api/work-items/${w.id}/steps/check`, { status: 'done' });
+    expect(checked.body).toMatchObject({ stage: 'done', status: 'done' });
   });
 
   it('iterating a sliced feature adds a fix slice instead of reopening finished slices', async () => {

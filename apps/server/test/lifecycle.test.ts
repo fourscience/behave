@@ -12,6 +12,12 @@ describe('lifecycle at every level', () => {
   it('the feature flow a ray runs reaches every phase too', () => {
     expect([...phasesOf('flow-feature')].sort()).toEqual(PHASES.map((p) => p.key).sort());
   });
+  it('the lite flow a slice runs lives a small sunrise to midnight too', () => {
+    const lite = BUILTIN_FLOWS.find((f) => f.key === 'flow-lite')!;
+    const required = new Set(lite.steps.filter((st) => !st.optional).map((st) => phaseOf(st.stage)));
+    for (const ph of ['sunrise', 'morning', 'noon', 'sunset']) expect(required).toContain(ph);
+    expect(phasesOf('flow-lite')).toContain('midnight');
+  });
   it('the hierarchy is horizon > arc > ray > slice > spark', () => {
     expect(LEVELS.map((l) => l.key)).toEqual(['horizon', 'arc', 'ray', 'slice', 'spark']);
   });

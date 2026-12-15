@@ -73,6 +73,9 @@ they all are, then a goldfish verify and an "Accepted" gate), and measures the o
 same with rays (`rays.md`), a ray with slices (`slices.md`): "Create arcs/rays/slices" turns the plan doc
 into child items one level down. A horizon or arc created with "No flow" just rolls up instead: as far along
 as its least advanced open child, and done when all of them are.
+The lite flow a slice runs is the same day in miniature, over hours: sunrise is one line on why
+(a slice starts with its parent filled in), morning the ticket with an example, noon build, verify and G3,
+sunset one line on how it behaves in use after merge, midnight an optional 3-line retro.
 Sparks are a checklist inside their ray or slice: they don't hold the ray back, because the ray's flow decides when it's done.
 - **Map** shows the project top-down (the tree, with progress per phase) or bottom-up (each open ray or slice with its chain of reasons).
   Work that no horizon explains is flagged.
