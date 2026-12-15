@@ -25,7 +25,7 @@ function broadcastPresence(projectId: string) {
 
 export function realtime(app: FastifyInstance) {
   onEvent((e) => {
-    for (const c of clients) if (c.projects.has(e.projectId)) c.send({ t: 'event', ...e });
+    for (const c of clients) if (c.projects.has(e.projectId) && (!e.userId || e.userId === c.user.id)) c.send({ t: 'event', ...e });
   });
 
   app.get('/ws', { websocket: true }, async (socket, req) => {

@@ -187,6 +187,7 @@ export function workRoutes(app: FastifyInstance) {
   app.post('/api/messages/:id/save', async (req) => {
     const [m] = await sql`select * from messages where id = ${(req.params as { id: string }).id}`;
     if (!m) throw httpError(404, 'Message not found');
+    if (!m.work_item_id) throw httpError(400, 'Chat messages are not saved by hand: ask the elephant to write the doc, then apply its proposal');
     const { w, user } = await loadItem(req, m.work_item_id, 'editor');
     const { path, mode } = z.object({ path: z.string().min(1), mode: z.enum(['append', 'replace']).default('append') }).parse(req.body);
     const r = await resolvePath(w.project_id, w, path);
@@ -225,13 +226,16 @@ export function workRoutes(app: FastifyInstance) {
         a.path as artifact_path
       from agent_runs r left join users u on u.id = r.created_by left join work_items w on w.id = r.work_item_id left join artifacts a on a.id = r.artifact_id
       where r.project_id = ${pid} ${q.workItem ? sql`and r.work_item_id = ${q.workItem}` : sql``}
+        and (r.context->>'chat' is null or r.created_by = ${req.user!.id})
       order by r.created_at desc limit 100`;
   });
 
   app.get('/api/runs/:id', async (req) => {
     const [r] = await sql`select * from agent_runs where id = ${(req.params as { id: string }).id}`;
     if (!r) throw httpError(404, 'Run not found');
-    await requireProject(req, r.project_id);
+    const { user } = await requireProject(req, r.project_id);
+    // A chat is private: so is what the elephant read and answered in it.
+    if (r.context?.chat && r.created_by !== user.id) throw httpError(404, 'Run not found');
     return r;
   });
 

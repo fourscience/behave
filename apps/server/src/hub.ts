@@ -10,6 +10,8 @@ export type HubEvent = {
   id?: string;             // entity id
   workItemId?: string;
   data?: unknown;
+  /** Only this user's sockets get the event (a private chat). */
+  userId?: string;
 };
 
 const local = new EventEmitter();

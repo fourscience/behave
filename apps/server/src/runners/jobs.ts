@@ -217,6 +217,15 @@ export async function finish(runner: Runner, runId: string, body: { ok: boolean;
     '', body.summary?.trim() || '_The harness gave no summary._',
   ].join('\n');
   await writeVersion(a.id, `${cur.content.trim() ? cur.content.trimEnd() : '# Build'}\n\n${section}\n`, { userId: null, source: 'agent', runId, note: `builder · ${run.harness}` });
+  // A harness that finished with a pull request completes the build step, like complete_step over MCP.
+  // Before the run reads as succeeded, so whoever waits on the run sees the step and stage already moved.
+  if (link && run.step_id) {
+    const step = (await getFlow(w.project_id, w.flow_key)).steps.find((x) => x.id === run.step_id);
+    if (step?.kind === 'build') {
+      await setStepStatus(await getWorkItem(w.id), step, 'done', run.created_by, `built by ${run.provider_label}, PR #${pr!.external_id}`)
+        .catch((e) => warnings.push(`Could not complete the build step: ${(e as Error).message}`));
+    }
+  }
   await sql`
     update agent_runs set status = 'succeeded', finished_at = now(), artifact_id = ${a.id},
       result = ${sql.json({ branch: body.branch, commit: body.commit, files: body.files ?? [], pr: pr ? { number: pr.external_id, url: pr.url } : null } as never)},
@@ -226,11 +235,6 @@ export async function finish(runner: Runner, runId: string, body: { ok: boolean;
     projectId: run.project_id, workItemId: w.id, agent: 'builder', action: 'run.succeeded',
     summary: `builder pushed ${body.files?.length ?? 0} file(s) to ${run.job.branch}${pr ? ` and opened PR #${pr.external_id}` : ''} for #${w.number}`,
   });
-  // A harness that finished with a pull request completes the build step, like complete_step over MCP.
-  if (link && run.step_id) {
-    const step = (await getFlow(w.project_id, w.flow_key)).steps.find((x) => x.id === run.step_id);
-    if (step?.kind === 'build') await setStepStatus(await getWorkItem(w.id), step, 'done', run.created_by, `built by ${run.provider_label}, PR #${pr!.external_id}`);
-  }
   publish({ projectId: run.project_id, type: 'run.updated', id: runId, workItemId: w.id });
   return { status: 'succeeded', pr };
 }

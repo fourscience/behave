@@ -37,6 +37,9 @@ export type MockHints = {
   target?: string;
   lastUserMessage?: string;
   feedback?: { author: string; quote: string | null; body: string }[];
+  /** In a conversation where the elephant may propose changes (see actions.ts). */
+  canPropose?: boolean;
+  projectKey?: string;
 };
 
 export const DEFAULT_MODELS: Record<ProviderRow['kind'], Record<Tier, string>> = {
@@ -272,5 +275,38 @@ function mockChat(h: MockHints) {
       ? `[q${asked + 1}] ${next}\n\n_My recommended answer: let's decide this together - reply "yes" to accept a recommendation once a real model is connected._ (offline mock)`
       : 'No open branches left from the standard list. Save the decisions to `brief.md` (use **Save to artifact**). (offline mock)';
   }
+  if (h.canPropose) {
+    const actions = mockActions(q);
+    if (actions.length) return `(offline mock elephant) Here is what I would change. Apply it if it looks right.\n\n\`\`\`helion-actions\n${JSON.stringify(actions, null, 2)}\n\`\`\``;
+  }
   return `(offline mock elephant) I read ${h.documents.length} artifact(s). You said: "${q.slice(0, 200)}". Connect a real provider in Settings > AI providers for real answers.`;
+}
+
+const MOCK_LEVELS = ['horizon', 'arc', 'day', 'slice', 'spark'];
+
+/**
+ * The mock cannot understand a request, so it follows a fixed phrasing, one per line:
+ *   create horizon: Teams run delivery in Helion
+ *   create arc: Onboarding without help            (goes under the horizon above it)
+ *   create day: Invite by link under HEL-4
+ *   write brief.md on HEL-4: text to append        (or /GLOSSARY.md for a project doc)
+ */
+export function mockActions(message: string) {
+  const actions: Record<string, unknown>[] = [];
+  const made: { ref: string; level: string }[] = [];
+  for (const line of message.split('\n')) {
+    const c = line.match(/^\s*(?:create|add|new)\s+(?:an?\s+)?(horizon|arc|day|slice|spark)\s*[:\-]?\s*(.+?)(?:\s+under\s+(\S+))?\s*$/i);
+    if (c) {
+      const level = c[1].toLowerCase();
+      const ref = `n${made.length + 1}`;
+      const above = [...made].reverse().find((m) => MOCK_LEVELS.indexOf(m.level) < MOCK_LEVELS.indexOf(level));
+      const parent = c[3] ?? (above ? `#${above.ref}` : undefined);
+      actions.push({ do: 'create', ref, level, title: c[2].trim(), ...(parent ? { parent } : {}) });
+      made.push({ ref, level });
+      continue;
+    }
+    const d = line.match(/^\s*(?:write|update)\s+(\/?[\w./-]+\.md)(?:\s+(?:on|of|for)\s+(\S+))?\s*:\s*(.+)$/i);
+    if (d) actions.push({ do: 'write_doc', ...(d[2] ? { item: d[2] } : {}), path: d[1], content: d[3].trim(), mode: 'append' });
+  }
+  return actions;
 }
