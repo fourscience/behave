@@ -1,7 +1,7 @@
 # Spec: GitHub App connect
 
 - Brief: [brief.md](brief.md) · Examples and UX states: [examples.md](examples.md) · Decision: [ADR 0003](../../docs/adr/0003-github-app-for-repository-access.md)
-- Status: draft for G2 (ready). Revision 4, after goldfish reviews 1 to 3 (all not ready). Reviews: [reviews.md](reviews.md)
+- Status: draft for G2 (ready). Revision 5, after goldfish reviews 1 to 4. Reviews: [reviews.md](reviews.md)
 
 ## Problem
 To connect a GitHub **source** today, an admin pastes a token. The token usually reaches more repositories than it should,
@@ -30,7 +30,8 @@ RepoSetup logs `repo.created`, and reattaches log `source.reconnected`; neither 
 ## Behavior
 Rules R1 to R7 with examples E1.1 to E6.6 are in [examples.md](examples.md), along with the UX states. Decisions settled there:
 - OAuth always runs as the person, and offers are built from what that user can see on GitHub (E2.2, E2.3).
-- *work* needs `push` on GitHub (E2.4, E3.3, E6.5). Without *work*, an installation source only ever gets read-only tokens, so every write path is closed (E4.7).
+- *work* and *tracker* need `push` on GitHub (E2.4, E3.3, E6.5). Token permissions follow purposes: *context* gets read, *tracker* also gets issues write,
+  and *work* gets everything (E4.7, E4.8). The app asks for no Workflows permission (R7).
 - Installation sources can't be forged or re-pointed through the plain source API (R3).
 - GitHub base URLs are instance settings only (R3).
 - `tokenFor` is lazy and is the only way to get a credential for any source kind. `push` tokens are never cached and get no workflows permission (R4, R5).
@@ -40,9 +41,8 @@ Rules R1 to R7 with examples E1.1 to E6.6 are in [examples.md](examples.md), alo
 
 ## Interfaces
 Routes, all under `/api`:
-- `POST github-app/manifest`, which returns the form target and manifest
+- `POST github-app/manifest` takes `{organization?}` and returns the form target and manifest
 - `GET github-app/manifest/callback`
-- `POST github-app/manifest` takes `{organization?}`
 - `GET github-app` and `DELETE github-app` (instance admin)
 - `GET projects/:key/sources` (existing) gains `github_app: {slug} | null`, and `status` and `status_reason` on each source
 - `GET github-app/oauth/callback`
@@ -69,7 +69,8 @@ Tables (one migration):
   201-203 (ensurePR), 326-333 (comment), 344 (merge)
 - `apps/server/src/routes/runners.ts`: 101 (GitHub Actions runner source, must not mint, E4.5)
 - `apps/server/src/routes/runners.ts`: 215 (RepoSetup's `commitFiles` passes the account token explicitly, because the lazy client finds no
-  stored token on the `returning` row; `runners.test.ts:254` covers it). The rest of RepoSetup (137-219) is unchanged.
+  stored token on the `returning` row; the fake GitHub server in `runners.test.ts:39` starts checking `authorization` on these paths, and
+  the test at :251-254 asserts that there is no `warning`). The rest of RepoSetup (137-219) is unchanged.
 
 ## Modules touched
 - `apps/server`:
@@ -99,7 +100,8 @@ Flow: `flow-risky-release` for slices 1 to 4, `flow-feature` for 5. Appetite: 2 
 - **Forging or re-pointing a source:** E3.1 to E3.4. Tokens only go to `GITHUB_API_URL` and `GITHUB_URL`.
 - **Strangers installing a public app:** harmless. Without an offer, nothing is linked, and their webhooks match no source.
 - **Private key leak:** E1.2, E1.4, E1.7.
-- **A call path that skips `tokenFor`:** `Source.token` is removed, so the compiler finds every leftover except `as never` casts (runners.ts:215 is the known one).
+- **A call path that skips `tokenFor`:** `Source.token` and the `Integration & { token?: string }` parameter types (integrations/index.ts:84-153, 192, 298-326)
+  are removed, so the compiler finds every leftover except `as never` casts (runners.ts:215 is the known one).
   The fake rejects non-installation tokens (E4.1).
 - **A prompt-injected builder adds a workflow that runs with repository secrets:** runner push tokens have no workflows permission (E5.1).
 - **A context source used for writes:** read-only tokens (E4.7).

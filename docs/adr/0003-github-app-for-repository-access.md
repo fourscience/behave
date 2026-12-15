@@ -25,8 +25,8 @@ Option 2. The instance admin creates the app once through the manifest flow, and
 client secret, webhook secret and private key encrypted at instance level. A GitHub source may refer to an
 installation (`config.installation_id`) instead of holding a token. One resolver, `tokenFor(source, use)`, is the only way to
 get a GitHub token. It is called lazily, right before each request, and never when a source is merely loaded. For an
-installation it mints a token for exactly that repository. On a *work* source, `use = api` gets the app's permissions; on any
-other source it gets read-only permissions, and `use = push` is refused. `use = push` gets contents and metadata only, and a fresh
+installation it mints a token for exactly that repository, with permissions that follow the source's purposes: *context*
+gets read only, *tracker* adds issues write, and *work* gets the app's permissions. Without *work*, `use = push` is refused. `use = push` gets contents and metadata only, and a fresh
 token every time. `api` tokens are cached in memory, keyed by installation, repository and permission set, until 5 minutes before
 they expire, and the cache is dropped on disconnect. For a token source of any kind it returns the stored secret.
 For installation sources the GitHub web and API base URLs are instance settings (`GITHUB_URL`, `GITHUB_API_URL`), never per-source
@@ -37,7 +37,7 @@ Linking always starts with OAuth as the person (`/login/oauth/authorize`), never
 With that user token Helion lists the person's installations of this app and, per installation, the repositories *the person*
 can see (`GET /user/installations/{id}/repositories`), stores them as a short-lived server-side connect offer and discards
 the token. Only repositories in the offer can become installation sources.
-A repository can be a *work* source (one the builder pushes to and G3 merges) only if the person has `push` on it on GitHub,
+A repository can be a *work* or *tracker* source (written to by Helion) only if the person has `push` on it on GitHub,
 so whoever links a repository for writing could already write to it on GitHub. (Helion editors without GitHub access can still
 start builds on it, as with token sources today. That is Helion's own role model.) The plain source API also cannot set or change
 `installation_id`, `repository_id`, owner, repo, `api_url` or `clone_url` on them. States are random, single use, 10 minutes,

@@ -45,9 +45,7 @@ The person always authorizes on GitHub as themselves (`/login/oauth/authorize`),
 - **E2.3** Given the user can see `acme/api` but not `acme/secret` (both in installation 42), when the picker loads
   (`GET /api/projects/:key/github-app/offers/:id`), then it lists `acme/api` only, and adding `acme/secret` with that offer is refused with 403.
 - **E2.4** Given the user has read but not `push` on `acme/docs`, then the picker shows it with only the *context* purpose available,
-  and adding it with *work* is refused with 403 "You need write access on GitHub to make acme/docs a work source".
-- **E2.11** Given sources are added, then each new source logs one `source.added` activity with `detail: {kind: 'github', via: 'app'}`
-  (token sources log `via: 'token'`; reattaches log `source.reconnected`). These rows feed the success measure.
+  and adding it with *work* or *tracker* is refused with 403 "You need write access on GitHub to make acme/docs a work or tracker source".
 - **E2.5** Given an offer, when the admin adds `acme/api` as `backend` (purposes context and work) and `acme/web` as `frontend` in one request
   (`POST /api/projects/:key/github-app/offers/:id/sources`), then two installation sources are created with `config.installation_id = "42"`,
   `config.repository_id`, owner and repo, and no stored secret. The offer is then used up, and a second request with it gets 410.
@@ -64,10 +62,12 @@ The person always authorizes on GitHub as themselves (`/login/oauth/authorize`),
   then B gets its own source. Each project's link rests on its own admin's check.
 - **E2.10** After the connect tests, no table row, job log or server log contains the fake's user token or refresh token value.
 
+- **E2.11** Given sources are added, then each new source logs one `source.added` activity with `detail: {kind: 'github', via: 'app'}`
+  (token sources log `via: 'token'`; reattaches log `source.reconnected`). These rows feed the success measure.
 ## R3. Installation sources can't be forged or re-pointed
 `GITHUB_URL` (default `https://github.com`) and `GITHUB_API_URL` (default `https://api.github.com`) are instance settings
 (environment variables). Helion uses them for the manifest, OAuth, token minting, every call on an installation source and its clone URL.
-For installation sources they are never read from `config`. Token sources keep `config.api_url` and `clone_url` as they are today (GHES).
+For installation sources they are never read from `config`. Token sources keep `config.api_url` and `clone_url`, and their defaults, exactly as today (GHES).
 - **E3.1** Given any `POST /api/projects/:key/sources` whose `config` contains `installation_id` or `repository_id`, then it is refused
   with 400 "Use Connect GitHub to add app sources".
 - **E3.2** Given any source, token or installation, when `PUT /sources/:id` sends an `installation_id` or `repository_id` that differs from
@@ -81,17 +81,20 @@ For installation sources they are never read from `config`. Token sources keep `
 
 ## R4. Every token comes from `tokenFor`
 `tokenFor(source, use)` is the only way to get a source's credential, for every kind. For token sources (GitHub, Bitbucket, Jira and
-Confluence) it returns the stored secret. For installation sources, `use` is `api` or `push` (R5). With *work*, `api` gets the R7 permissions.
-Without *work*, `api` is read-only (contents, pull requests and issues read, metadata read), and `push` is refused. Clients call it lazily,
+Confluence) it returns the stored secret. For installation sources, `use` is `api` or `push` (R5), and the permissions follow the source's purposes:
+*context* gets contents, pull requests and issues read, plus metadata read; *tracker* adds issues write; *work* gets all R7 permissions.
+`push` is refused without *work*. `tokenFor` returns `{token, expires_at}`, where `expires_at` is null for token sources. Clients call it lazily,
 right before each request. Loading a source never decrypts or mints, so `Source.token` goes away. The call sites are listed in the spec.
 - **E4.1** Given an installation *work* source, when any listed call site runs, then the fake receives an installation token minted with
   `repository_ids: [<repository_id>]` and R7 permissions, on `/repositories/{id}/...` paths. Code search (`/search/code?q=repo:owner/name`) and
   the ensurePR lookup (`head=owner:branch`) are the two exceptions, and they use the stored owner and repo. The fake rejects any other token for that repository.
-- **E4.2** Given a cached `api` token (cached by installation, repository id and read-only or full) with more than 5 minutes left, when another
+- **E4.2** Given a cached `api` token (cached by installation, repository id and permission set) with more than 5 minutes left, when another
   call is made, then nothing new is minted. With 5 minutes or less left, a new token is minted first. `push` tokens are never cached.
 - **E4.7** Given an installation source with only *context* (`acme/docs`), when someone opens a sync PR to it (`POST export/github`), starts a builder
   run with `source: docs`, or adds a GitHub Actions runner on it, then the action is refused with 403 "docs is not a work source". Reads (references,
   search, PR list) work with a read-only token.
+- **E4.8** Given an installation source with *context* and *tracker*, when a work item is pushed to it as an issue, then the token has
+  issues write but no contents or pull requests write, and the issue is created.
 - **E4.3** Given a token source, then every call uses the stored token, as today.
 - **E4.4** Given minting answers 404 (uninstalled), 403 (suspended) or 422 (repository not shared), then the call fails with
   "GitHub App can't reach acme/api (uninstalled, suspended or not shared). Reconnect in Sources." and the source becomes *disconnected*
@@ -102,14 +105,16 @@ right before each request. Loading a source never decrypts or mints, so `Source.
 
 ## R5. Runners get short-lived push tokens
 - **E5.1** Given a job on an installation source, when a runner claims it, then `push_token` is `tokenFor(source, 'push')`, a new token for that
-  repository with only `contents: write` and `metadata: read`, and the payload has `push_token_expires_at`. A builder push that changes
-  `.github/workflows` is rejected by GitHub, and the job fails with "Builders can't change workflows on app sources; change them by hand".
+  repository with only `contents: write` and `metadata: read`, and the payload has `push_token_expires_at`. If a builder push changes
+  `.github/workflows`, GitHub rejects it, and the runner sends git's stderr with the failure. The server maps GitHub's "refusing to allow a
+  GitHub App to create or update workflow" to the job error "Builders can't change workflows on app sources; change them by hand"
+  (a unit test on the mapping function).
 - **E5.2** Given a claimed job whose `push_token_expires_at` is 10 minutes away or less (clock stub), when the runner is about to push,
   then it calls `POST /api/runner/jobs/:id/token` (response `{push_token, push_token_expires_at}`, always newly minted), pushes with the
   new token, and adds it to its redaction list.
 - **E5.3** Given a runner asks for a token for a job it did not claim, or one that has finished or was cancelled, then it gets 404.
-- **E5.4** Given a token source, when a runner claims a job, then the payload is the same as today, and the token endpoint returns the stored token.
-- **E5.5** Given a runner whose reported `VERSION` (from hello, `apps/server/runner/helion-runner.mjs:19`, today `'1'`) is below `'2'`,
+- **E5.4** Given a token source, when a runner claims a job, then the payload is the same as today, and the token endpoint returns the stored token with `push_token_expires_at: null`.
+- **E5.5** Given a runner whose reported `VERSION` (from hello, `apps/server/runner/helion-runner.mjs:19`, today `'1'`) is below 2 (compared as numbers),
   the first version with refresh, when its job fails after `push_token_expires_at`, then the job error says "Push token expired. Download the runner again from Runners."
 
 ## R6. App webhooks are always signed and routed by repository id
@@ -121,17 +126,19 @@ right before each request. Loading a source never decrypts or mints, so `Source.
   With `unsuspend` they become connected. Other actions change nothing.
 - **E6.4** Given a signed `installation_repositories` event that removes repository id 8, then sources for id 8 on that installation become
   *disconnected*. Added repositories do not create sources. In E6.3 and E6.4, cached tokens for the affected sources are dropped.
-- **E6.5** Given a *disconnected* source in project A, when an admin of project A adds the same repository id from a new offer (even on a new
-  installation or a re-created app), then that source is reattached: it keeps its name and links (a `name` in the request is ignored), keeps its
-  purposes minus *work* if the new offer lacks `push`, gets the new installation id, and is connected. The picker labels it "Reconnects backend". The same repository from project B's offer creates B's own source (E2.9).
+- **E6.5** Given an installation source in project A, *disconnected* or connected, when an admin of project A adds the same repository id from
+  a new offer (even on a new installation or a re-created app), then that source is updated, not duplicated. It keeps its name and links
+  (a `name` in the request is ignored), gets the new installation id, and is connected. Its purposes become the ones in the request.
+  *work* and *tracker* are allowed only if the new offer has `push`, and are dropped otherwise. If nothing is left, it falls back to *context*.
+  This is also how a source gains *work* (E3.3). The picker labels it "Reconnects backend". The same repository from project B's offer creates B's own source (E2.9).
 - **E6.6** Given the old per-project route `/api/hooks/github/:projectId`, then installation sources are removed from the candidates before
   matching by name and before the "only GitHub source" fallback (`apps/server/src/routes/integrations.ts:278-281`). An event can never
   reach an installation source through that route. Installation source cards do not show the old webhook URL.
 
 ## R7. Permissions the app asks for
 Metadata: read. Contents: read and write. Pull requests: read and write. Issues: read and write. Actions: read and write
-(workflow dispatch). Workflows: write (only `api` tokens for *work* sources, for sync PRs; runner push tokens never get it, E5.1).
-No Administration permission.
+(workflow dispatch). No Workflows and no Administration permission: Helion's sync PRs don't write `.github/workflows`
+(`apps/server/src/export.ts:30-39`), and builders must not (E5.1).
 GitHub always sends `installation` and `installation_repositories` events to an app, and only `pull_request` is subscribed.
 
 ## UX states
@@ -149,3 +156,4 @@ GitHub always sends `installation` and `installation_repositories` events to an 
 | | success | Repositories grouped by account. Each checked repository gets a name and purposes; *work* is disabled without `push` (E2.4); reattaching shows "Reconnects `<name>`". Buttons: *Add N sources*, *Install on GitHub* to share more |
 | Source card | connected | "GitHub `acme/api` · via app `<slug>`". No webhook URL. The edit form shows only name, purposes, notes and base branch |
 | | disconnected | Red *Disconnected* badge with the reason, *Reconnect* (starts E2.1) |
+| | either | *Reconnect* in the card menu (starts E2.1), used to change access, for example to add *work* (E6.5) |

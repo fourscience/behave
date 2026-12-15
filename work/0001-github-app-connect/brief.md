@@ -14,7 +14,7 @@ so I can start work without creating, scoping, pasting and later rotating a pers
   (`apps/web/src/pages/Integrations.tsx:16`, `apps/web/src/components/RepoSetup.tsx:40`). It is easy to get wrong,
   and the usual fix is a classic token with `repo`, which reaches every repository the person can see.
 - The token never expires unless someone sets an expiry. One encrypted copy is stored per source
-  (`apps/server/src/routes/runners.ts:210`), and runners receive it with every job claim
+  (`apps/server/src/routes/integrations.ts:105`, and `routes/runners.ts:210` for RepoSetup), and runners receive it with every job claim
   (`apps/server/src/runners/jobs.ts:173`).
 - PRs, comments and merges show up as the person who pasted the token.
 - Webhooks need a second manual step (copy the URL, invent a secret, paste it on GitHub), and unsigned

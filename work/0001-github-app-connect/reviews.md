@@ -26,7 +26,6 @@ reattaching within the same project, the E5.5 rule, the use-site list (eager vs 
 and the old route's single-source fallback. Nits included revoking the user token and `/repositories/{id}` paths.
 How they were addressed: revision 3 (E3.2 to E3.4, E2.4, R3 base-URL settings, Interfaces, a lazy `tokenFor`, E6.5 and E6.6).
 
-## Goldfish 3: see below
 
 ## Goldfish 3 (ready, verify): NOT READY
 Status of the earlier blockers:
@@ -55,4 +54,25 @@ How they were addressed: revision 4. Read-only tokens for non-work sources (E4.7
 PUT keeps protected keys, `tokenFor` for every kind, push tokens not cached and without workflows, cache drops, E2.11 activity detail,
 and the interface additions.
 
-## Goldfish 4: see below
+
+## Goldfish 4 (verify, ready): NOT READY
+BLOCKER-1 is resolved, and so are the review 3 items except S5 (partly) and S11 (gap). New blockers:
+- N1: read-only tokens broke the *tracker* purpose.
+- N2: "Reconnect" had no path for a connected source.
+
+Should-fix items:
+- RepoSetup test strength
+- the Workflows permission had no use
+- a reattach could leave no purposes
+- the return shape of `tokenFor`
+- where the workflow error comes from
+
+Addressed in revision 5:
+- permissions by purpose (E4.8)
+- *tracker* needs `push`
+- E6.5 covers connected sources and falls back to *context*
+- *Reconnect* in every card menu
+- the Workflows permission dropped
+- `{token, expires_at}`
+- server-side error mapping
+- the fake checks `authorization`
