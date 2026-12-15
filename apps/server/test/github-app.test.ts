@@ -6,6 +6,7 @@ import type { FastifyInstance } from 'fastify';
 import { sql, migrate } from '../src/db.ts';
 import { buildApp } from '../src/app.ts';
 import { sha256 } from '../src/crypto.ts';
+import { config } from '../src/config.ts';
 
 let app: FastifyInstance;
 const jar: Record<string, string> = {};
@@ -42,7 +43,7 @@ async function newState(who: string, body: unknown = {}) {
 }
 const callback = (who: string, code: string, state: string) => call(who, 'GET', `/api/github-app/manifest/callback?code=${code}&state=${encodeURIComponent(state)}`);
 const stored = async () => (await sql`select key from instance_secrets`).length;
-const EXPIRED = 'This link expired. Start again.';
+const code = (loc: string, c: string) => expect(new URL(loc).searchParams.get('code')).toBe(c);
 
 beforeAll(async () => {
   await sql`drop schema public cascade`;
@@ -72,10 +73,14 @@ describe('E1.5 only instance admins', () => {
     expect((await call('other', 'DELETE', '/api/github-app')).status).toBe(403);
     expect(await sql`select 1 from oauth_states`).toHaveLength(0);
   });
-  it('refuses the callback to a non admin and anonymous users, and does not convert the code', async () => {
+  it('sends a non admin and an anonymous callback back to the admin page with code forbidden, without converting the code', async () => {
     const { state } = await newState('admin');
-    expect((await callback('other', 'good-code', state)).status).toBe(403);
-    expect((await callback('nobody', 'good-code', state)).status).toBe(401);
+    for (const who of ['other', 'nobody']) {
+      const r = await callback(who, 'good-code', state);
+      expect(r.status).toBe(302);
+      code(r.location, 'forbidden');
+    }
+    expect(await sql`select 1 from oauth_states where hash = ${sha256(state)} and used_at is null`).toHaveLength(1);
     expect(converted).toHaveLength(0);
     expect(await stored()).toBe(0);
   });
@@ -130,8 +135,8 @@ describe('E1.3 the state', () => {
     const fail = async (who: string, state: string) => {
       const r = await callback(who, 'good-code', state);
       expect(r.status).toBe(302);
-      expect(decodeURIComponent(r.location)).toContain(EXPIRED);
       expect(r.location).toContain('github_app=error');
+      code(r.location, 'expired');
       expect(await stored()).toBe(0);
       expect(converted).toHaveLength(0);
     };
@@ -172,10 +177,30 @@ describe('E1.4 APP_SECRET guard', () => {
     process.env.NODE_ENV = 'production';
     try {
       const r = await callback('admin', 'good-code', state);
-      expect(r.status).toBe(400);
+      expect(r.status).toBe(302);
+      code(r.location, 'secret');
       expect(converted).toHaveLength(0);
       expect(await stored()).toBe(0);
+      // the guard runs before the state is used up
+      expect(await sql`select 1 from oauth_states where hash = ${sha256(state)} and used_at is null`).toHaveLength(1);
     } finally {
+      delete process.env.NODE_ENV;
+    }
+  });
+  it('treats an empty or whitespace-only APP_SECRET like the default', async () => {
+    const saved = config.appSecret;
+    process.env.NODE_ENV = 'production';
+    try {
+      for (const v of ['', '   ']) {
+        config.appSecret = v;
+        const r = await call('admin', 'POST', '/api/github-app/manifest', {});
+        expect(r.status).toBe(400);
+        expect(r.body.error).toBe('Set APP_SECRET before using the GitHub App');
+      }
+      config.appSecret = 'a-real-long-secret';
+      expect((await call('admin', 'POST', '/api/github-app/manifest', {})).status).toBe(200);
+    } finally {
+      config.appSecret = saved;
       delete process.env.NODE_ENV;
     }
   });
@@ -183,11 +208,16 @@ describe('E1.4 APP_SECRET guard', () => {
 
 describe('E1.2 converting the code', () => {
   it('shows none before, then stores the app encrypted and never returns a secret', async () => {
-    expect((await call('admin', 'GET', '/api/github-app')).body).toEqual({ configured: false });
+    expect((await call('admin', 'GET', '/api/github-app')).body).toEqual({ status: 'none' });
     const { state } = await newState('admin');
     const r = await callback('admin', 'good-code', state);
     expect(r.status).toBe(302);
     expect(r.location).toContain('/admin/github-app');
+    // single use: replaying the same state converts nothing more
+    const replay = await callback('admin', 'good-code', state);
+    expect(replay.status).toBe(302);
+    code(replay.location, 'expired');
+    expect(converted).toHaveLength(1);
     expect(r.location).toContain('github_app=ready');
     expect(converted).toEqual(['good-code']);
 
@@ -199,13 +229,27 @@ describe('E1.2 converting the code', () => {
 
     const got = await call('admin', 'GET', '/api/github-app');
     expect(got.status).toBe(200);
-    expect(got.body).toMatchObject({ configured: true, slug: 'helion-test', owner: 'acme' });
+    expect(got.body).toMatchObject({ status: 'ready', slug: 'helion-test', owner: 'acme' });
     expect(got.body.html_url).toContain('helion-test');
-    expect(Object.keys(got.body).sort()).toEqual(['configured', 'html_url', 'owner', 'slug']);
+    expect(Object.keys(got.body).sort()).toEqual(['html_url', 'owner', 'slug', 'status']);
   });
-  it('uses the state once', async () => {
-    const [{ n }] = await sql<{ n: number }[]>`select count(*)::int as n from oauth_states where used_at is not null and step = 'manifest'`;
-    expect(n).toBeGreaterThan(0);
+  it('refuses a second app: 409 on the manifest, and a callback that finds a row stores nothing', async () => {
+    await sql`delete from instance_secrets`;
+    const { state } = await newState('admin'); // issued while no app exists
+    const first = await newState('admin');
+    expect((await callback('admin', 'good-code', first.state)).location).toContain('github_app=ready');
+    const [before] = await sql`select value_enc, updated_at from instance_secrets`;
+    const r = await call('admin', 'POST', '/api/github-app/manifest', {});
+    expect(r.status).toBe(409);
+    expect(r.body.error).toBe('Delete the current GitHub App settings first');
+    const late = await callback('admin', 'good-code', state);
+    code(late.location, 'exists');
+    const [after] = await sql`select value_enc, updated_at from instance_secrets`;
+    expect(after).toEqual(before);
+    // an unreadable row blocks too
+    await sql`update instance_secrets set value_enc = 'AAAA.AAAA.AAAA'`;
+    expect((await call('admin', 'POST', '/api/github-app/manifest', {})).status).toBe(409);
+    await sql`delete from instance_secrets`;
   });
   it('reports a failed conversion and stores nothing new', async () => {
     await sql`delete from instance_secrets`;
@@ -213,6 +257,7 @@ describe('E1.2 converting the code', () => {
     const r = await callback('admin', 'bad-code', state);
     expect(r.status).toBe(302);
     expect(r.location).toContain('github_app=error');
+    code(r.location, 'conversion');
     expect(await stored()).toBe(0);
   });
 });
@@ -222,9 +267,9 @@ describe('E1.7 settings that cannot be decrypted', () => {
     await sql`insert into instance_secrets (key, value_enc, meta) values ('github_app', 'AAAA.AAAA.AAAA', '{"slug":"helion-test"}')`;
     const r = await call('admin', 'GET', '/api/github-app');
     expect(r.status).toBe(200);
-    expect(r.body.configured).toBe(false);
+    expect(r.body.status).toBe('unreadable');
     expect(r.body.error).toBe("Helion can't read the GitHub App settings. Delete them and create the app again");
-    expect(Object.keys(r.body).sort()).toEqual(['configured', 'error']);
+    expect(Object.keys(r.body).sort()).toEqual(['error', 'status']);
   });
 });
 
@@ -232,7 +277,7 @@ describe('E1.8 deleting the app settings', () => {
   it('removes them (also when unreadable) and the page goes back to none', async () => {
     expect((await call('admin', 'DELETE', '/api/github-app')).status).toBe(200);
     expect(await stored()).toBe(0);
-    expect((await call('admin', 'GET', '/api/github-app')).body).toEqual({ configured: false });
+    expect((await call('admin', 'GET', '/api/github-app')).body).toEqual({ status: 'none' });
   });
 });
 

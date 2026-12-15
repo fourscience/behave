@@ -33,7 +33,7 @@ export const githubApiUrl = () => (process.env.GITHUB_API_URL || 'https://api.gi
 
 /** The GitHub App holds a private key, so it is never encrypted with the built-in development secret in production. */
 export function assertAppSecretSet() {
-  if (process.env.NODE_ENV === 'production' && config.appSecret === DEFAULT_APP_SECRET) {
+  if (process.env.NODE_ENV === 'production' && (config.appSecret.trim() === '' || config.appSecret === DEFAULT_APP_SECRET)) {
     throw Object.assign(new Error('Set APP_SECRET before using the GitHub App'), { statusCode: 400 });
   }
 }

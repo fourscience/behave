@@ -10,7 +10,6 @@ import { serverUrl } from './docs.ts';
 
 const STATE_MINUTES = 10;
 const KEY = 'github_app';
-const EXPIRED = 'This link expired. Start again.';
 const UNREADABLE = "Helion can't read the GitHub App settings. Delete them and create the app again";
 
 /** What the GitHub App needs from a repository (R7). No Workflows and no Administration permission. */
@@ -23,8 +22,12 @@ function requireInstanceAdmin(req: FastifyRequest) {
 }
 
 /** The page the browser returns to after GitHub. */
-const adminPage = (flag: 'ready' | 'error', message?: string) =>
-  `${config.publicUrl.replace(/\/+$/, '')}/admin/github-app?github_app=${flag}${message ? `&message=${encodeURIComponent(message)}` : ''}`;
+type ErrorCode = 'expired' | 'exists' | 'secret' | 'forbidden' | 'conversion';
+const adminPage = (result: 'ready' | ErrorCode, message?: string) => {
+  const base = `${config.publicUrl.replace(/\/+$/, '')}/admin/github-app`;
+  if (result === 'ready') return `${base}?github_app=ready`;
+  return `${base}?github_app=error&code=${result}${message ? `&message=${encodeURIComponent(message.slice(0, 200))}` : ''}`;
+};
 
 type StoredApp = { id: number; slug: string; owner: string; client_id: string; client_secret: string; webhook_secret: string; pem: string };
 
@@ -33,6 +36,8 @@ export function githubAppRoutes(app: FastifyInstance) {
     const user = requireInstanceAdmin(req);
     const { organization } = z.object({ organization: z.string().trim().regex(/^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?$/, 'Not a GitHub organization name').max(39).optional() }).parse(req.body ?? {});
     assertAppSecretSet();
+    const [existing] = await sql`select 1 from instance_secrets where key = ${KEY}`;
+    if (existing) throw httpError(409, 'Delete the current GitHub App settings first');
     const state = randomToken();
     await sql`
       insert into oauth_states (hash, user_id, project_id, step, expires_at)
@@ -59,9 +64,15 @@ export function githubAppRoutes(app: FastifyInstance) {
   });
 
   app.get('/api/github-app/manifest/callback', async (req, reply) => {
-    const user = requireInstanceAdmin(req);
+    // Browser redirect: every failure goes back to the admin page with a code.
+    const user = req.user;
+    if (!user?.is_admin) return reply.redirect(adminPage('forbidden'));
     const q = z.object({ code: z.string().min(1).max(200), state: z.string().min(1).max(200) }).safeParse(req.query);
-    assertAppSecretSet();
+    try {
+      assertAppSecretSet();
+    } catch {
+      return reply.redirect(adminPage('secret'));
+    }
     // One atomic step: unknown, used, expired, someone else's and other-step states all match nothing.
     const [ok] = q.success
       ? await sql`
@@ -69,36 +80,38 @@ export function githubAppRoutes(app: FastifyInstance) {
           where hash = ${sha256(q.data.state)} and user_id = ${user.id} and step = 'manifest' and used_at is null and expires_at > now()
           returning id`
       : [];
-    if (!q.success || !ok) return reply.redirect(adminPage('error', EXPIRED));
+    if (!q.success || !ok) return reply.redirect(adminPage('expired'));
     try {
       const res = await fetch(`${githubApiUrl()}/app-manifests/${encodeURIComponent(q.data.code)}/conversions`, {
         method: 'POST',
         headers: { accept: 'application/vnd.github+json', 'user-agent': 'helion' },
+        signal: AbortSignal.timeout(15000),
       });
       const data = (await res.json().catch(() => ({}))) as Record<string, any>;
-      if (!res.ok) return reply.redirect(adminPage('error', `GitHub could not create the app: ${typeof data.message === 'string' ? data.message : res.status}`));
+      if (!res.ok) return reply.redirect(adminPage('conversion', typeof data.message === 'string' ? data.message : `GitHub answered ${res.status}`));
       const stored: StoredApp = { id: data.id, slug: data.slug, owner: data.owner?.login, client_id: data.client_id, client_secret: data.client_secret, webhook_secret: data.webhook_secret, pem: data.pem };
-      if (Object.values(stored).some((v) => v === undefined || v === null || v === '')) return reply.redirect(adminPage('error', 'GitHub sent an incomplete answer. Try again.'));
-      await sql`
+      if (Object.values(stored).some((v) => v === undefined || v === null || v === '')) return reply.redirect(adminPage('conversion', 'GitHub sent an incomplete answer.'));
+      const inserted = await sql`
         insert into instance_secrets (key, value_enc, meta) values (${KEY}, ${encrypt(JSON.stringify(stored))}, ${sql.json({ slug: stored.slug, owner: stored.owner })})
-        on conflict (key) do update set value_enc = excluded.value_enc, meta = excluded.meta, updated_at = now()`;
+        on conflict (key) do nothing returning key`;
+      if (!inserted.length) return reply.redirect(adminPage('exists'));
       return reply.redirect(adminPage('ready'));
     } catch (err) {
       req.log.error(err);
-      return reply.redirect(adminPage('error', 'Helion could not reach GitHub. Try again.'));
+      return reply.redirect(adminPage('conversion', 'Helion could not reach GitHub.'));
     }
   });
 
   app.get('/api/github-app', async (req) => {
     requireInstanceAdmin(req);
     const [row] = await sql<{ value_enc: string }[]>`select value_enc from instance_secrets where key = ${KEY}`;
-    if (!row) return { configured: false };
+    if (!row) return { status: 'none' };
     try {
       const a = JSON.parse(decrypt(row.value_enc)!) as StoredApp;
       if (!a.slug) throw new Error('no slug');
-      return { configured: true, slug: a.slug, owner: a.owner, html_url: `${githubUrl()}/apps/${a.slug}` };
+      return { status: 'ready', slug: a.slug, owner: a.owner, html_url: `${githubUrl()}/apps/${a.slug}` };
     } catch {
-      return { configured: false, error: UNREADABLE };
+      return { status: 'unreadable', error: UNREADABLE };
     }
   });
 

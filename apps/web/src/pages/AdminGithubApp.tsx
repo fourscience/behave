@@ -8,7 +8,13 @@ import { useMe } from '../lib/hooks.ts';
 import { TopBar } from '../components/TopBar.tsx';
 import { ErrorText, PageHeader, Spinner } from '../components/ui.tsx';
 
-type AppState = { configured: boolean; slug?: string; owner?: string; html_url?: string; error?: string };
+type AppState = { status: 'none' | 'ready' | 'unreadable'; slug?: string; owner?: string; html_url?: string; error?: string };
+const ERRORS: Record<string, string> = {
+  expired: 'This link expired. Start again.',
+  exists: 'A GitHub App is already set up. Delete the current settings first.',
+  secret: 'Set APP_SECRET before using the GitHub App',
+  forbidden: 'Only instance admins can manage the GitHub App.',
+};
 type Manifest = { action: string; manifest: unknown; state: string };
 
 export function AdminGithubAppPage() {
@@ -20,11 +26,19 @@ export function AdminGithubAppPage() {
   const [form, setForm] = useState<Manifest | null>(null);
   const formRef = useRef<HTMLFormElement>(null);
   const create = useMutation({ mutationFn: () => api<Manifest>('/api/github-app/manifest', { body: organization.trim() ? { organization: organization.trim() } : {} }), onSuccess: setForm });
-  const del = useMutation({ mutationFn: () => api('/api/github-app', { method: 'DELETE' }), onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['github-app'] }); setParams({}); } });
+  // Kept from before the delete, so the reminder can still link to the app on GitHub.
+  const [removed, setRemoved] = useState<{ url?: string } | null>(null);
+  const del = useMutation({
+    mutationFn: () => api('/api/github-app', { method: 'DELETE' }),
+    onSuccess: () => { setRemoved({ url: app.data?.html_url }); queryClient.invalidateQueries({ queryKey: ['github-app'] }); setParams({}); },
+  });
   // A real form post: GitHub's manifest flow needs the browser to send the manifest to GitHub.
   useEffect(() => { if (form) formRef.current?.submit(); }, [form]);
 
-  const redirectError = params.get('github_app') === 'error' ? params.get('message') ?? 'GitHub App setup failed.' : null;
+  const errorCode = params.get('github_app') === 'error' ? params.get('code') ?? '' : null;
+  const redirectError = errorCode === null ? null
+    : errorCode === 'conversion' ? `GitHub could not create the app${params.get('message') ? `: ${params.get('message')!.slice(0, 200)}` : '.'}`
+    : ERRORS[errorCode] ?? 'GitHub App setup failed.';
   const error = redirectError ?? app.data?.error ?? null;
 
   return (
@@ -37,13 +51,18 @@ export function AdminGithubAppPage() {
         ) : (
           <section className="card space-y-4 p-4 sm:p-5">
             <h2 className="flex items-center gap-2 font-semibold"><GitBranch size={16} />GitHub App</h2>
+            {removed && app.data?.status === 'none' && (
+              <p className="rounded-md bg-amber-50 p-3 text-sm">
+                App settings deleted. The app still exists on GitHub: delete it there too{removed.url && <> (<a className="text-indigo-700 hover:underline" href={removed.url} target="_blank" rel="noreferrer">open the app on GitHub</a>)</>}.
+              </p>
+            )}
             {error && (
               <div className="space-y-2 rounded-md bg-rose-50 p-3 text-sm text-rose-700">
                 <p>{error}</p>
-                {!app.data?.error && <button className="btn" onClick={() => setParams({})}>Try again</button>}
+                {app.data?.status !== 'unreadable' && <button className="btn" onClick={() => setParams({})}>Try again</button>}
               </div>
             )}
-            {app.data?.configured ? (
+            {app.data?.status === 'ready' ? (
               <div className="space-y-3 text-sm">
                 <p className="font-medium">GitHub App <code>{app.data.slug}</code> is ready</p>
                 <p className="text-stone-600">Owner: {app.data.owner}</p>
@@ -54,7 +73,7 @@ export function AdminGithubAppPage() {
                   </button>
                 </div>
               </div>
-            ) : app.data?.error ? (
+            ) : app.data?.status === 'unreadable' ? (
               <div><button className="btn text-rose-700" disabled={del.isPending} onClick={() => confirm('Delete the GitHub App settings from Helion? Delete the app on GitHub too (its settings page), or it stays installed there.') && del.mutate()}><Trash2 size={14} />Delete app settings</button></div>
             ) : (
               <div className="space-y-3 text-sm">
