@@ -30,3 +30,16 @@ describe('GitHub token', () => {
     await expect(github.test(source)).rejects.toThrow(/No token saved for source "backend"/);
   });
 });
+
+describe('GitHub connection test', () => {
+  it('explains a 404 on the repository as a name or access problem', async () => {
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async () => new Response('{"message":"Not Found"}', { status: 404 })) as typeof fetch;
+    try {
+      const source = { id: 'x', project_id: 'p', kind: 'github' as const, name: 'backend', purposes: [], notes: '', config: { owner: 'o', repo: 'r', api_url: 'otp-hq.ghe.com' }, secret_enc: null, token: 't' };
+      await expect(github.test(source)).rejects.toThrow(/the token works, but GitHub shows no repository o\/r/);
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  });
+});

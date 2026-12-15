@@ -110,7 +110,12 @@ export const githubAccount = (token: string, apiUrl?: string) => {
 
 export const github = {
   async test(i: Integration & { token?: string }) {
-    const r = await gh(i).get(`/repos/${gh(i).repo}`);
+    const r = await gh(i).get(`/repos/${gh(i).repo}`).catch((e: Error) => {
+      if (!/ answered 404:/.test(e.message)) throw e;
+      throw httpError(502, `${e.message} - the token works, but GitHub shows no repository ${gh(i).repo} to it. Check owner and repository `
+        + `(names only, no URL), and that the token can see it: a fine-grained token must list this repository and be approved by the organization if required; `
+        + `a classic token needs the repo scope and, with SSO, must be authorized for the organization.`);
+    });
     return `Connected to ${r.full_name} (default branch ${r.default_branch})`;
   },
   async createIssue(i: Integration & { token?: string }, title: string, body: string, labels: string[] = []): Promise<Remote> {
