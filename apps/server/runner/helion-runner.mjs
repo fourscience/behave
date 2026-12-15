@@ -241,6 +241,7 @@ async function builtin(job, dir, o) {
   const p = job.provider;
   if (!p) throw new Error('The builtin harness needs an AI provider (Settings > AI providers)');
   if (p.kind === 'mock') return mockBuild(job, dir, o);
+  if (p.kind === 'copilot') throw new Error('A Copilot provider has no Chat Completions API for the builtin harness: pick the copilot harness instead');
   const base = (p.base_url || BASES[p.kind] || BASES.openai).replace(/\/+$/, '');
   const inside = (f) => {
     const abs = path.resolve(dir, f ?? '.');

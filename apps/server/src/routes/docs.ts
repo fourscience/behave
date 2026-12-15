@@ -194,7 +194,7 @@ export function docRoutes(app: FastifyInstance) {
 
   const providerBody = z.object({
     name: z.string().min(1),
-    kind: z.enum(['anthropic', 'openai', 'openai_compatible', 'mock']),
+    kind: z.enum(['anthropic', 'openai', 'openai_compatible', 'copilot', 'mock']),
     base_url: z.string().url().nullish().or(z.literal('')),
     models: z.object({ strong: z.string().optional(), mid: z.string().optional(), fast: z.string().optional() }).default({}),
     api_key: z.string().optional(),

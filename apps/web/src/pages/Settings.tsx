@@ -81,6 +81,7 @@ function ProviderForm({ p, onClose }: { p?: Provider; onClose: () => void }) {
     anthropic: { strong: 'claude-opus-5-5', mid: 'claude-sonnet-5-5', fast: 'claude-haiku-5-5' },
     openai: { strong: 'gpt-5', mid: 'gpt-5-mini', fast: 'gpt-5-nano' },
     openai_compatible: { strong: 'llama3.1', mid: 'llama3.1', fast: 'llama3.1' },
+    copilot: { strong: 'auto', mid: 'auto', fast: 'auto' },
     mock: {},
   };
   return (
@@ -90,12 +91,12 @@ function ProviderForm({ p, onClose }: { p?: Provider; onClose: () => void }) {
           <div><label className="label">Name</label><input className="input" required value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></div>
           <div><label className="label">Kind</label>
             <select className="input" value={f.kind} onChange={(e) => setF({ ...f, kind: e.target.value })}>
-              <option value="anthropic">Anthropic (Claude)</option><option value="openai">OpenAI</option><option value="openai_compatible">OpenAI-compatible (OpenRouter, Azure, Ollama…)</option><option value="mock">Offline mock</option>
+              <option value="anthropic">Anthropic (Claude)</option><option value="openai">OpenAI</option><option value="openai_compatible">OpenAI-compatible (OpenRouter, Azure, Ollama…)</option><option value="copilot">GitHub Copilot</option><option value="mock">Offline mock</option>
             </select>
           </div>
         </div>
-        {f.kind !== 'mock' && <div><label className="label">Base URL {f.kind === 'openai_compatible' ? '' : '(optional)'}</label><input className="input" placeholder={f.kind === 'openai_compatible' ? 'https://openrouter.ai/api/v1 (or http://localhost:11434/v1)' : ''} value={f.base_url} onChange={(e) => setF({ ...f, base_url: e.target.value })} /></div>}
-        {f.kind !== 'mock' && <div><label className="label">API key {p?.has_key && '(leave empty to keep)'}</label><input className="input" type="password" value={f.api_key} onChange={(e) => setF({ ...f, api_key: e.target.value })} /></div>}
+        {f.kind !== 'mock' && f.kind !== 'copilot' && <div><label className="label">Base URL {f.kind === 'openai_compatible' ? '' : '(optional)'}</label><input className="input" placeholder={f.kind === 'openai_compatible' ? 'https://openrouter.ai/api/v1 (or http://localhost:11434/v1)' : ''} value={f.base_url} onChange={(e) => setF({ ...f, base_url: e.target.value })} /></div>}
+        {f.kind !== 'mock' && <div><label className="label">{f.kind === 'copilot' ? 'GitHub token (Copilot-enabled)' : 'API key'} {p?.has_key && '(leave empty to keep)'}</label><input className="input" type="password" value={f.api_key} onChange={(e) => setF({ ...f, api_key: e.target.value })} /></div>}
         <div className="grid gap-2 sm:grid-cols-3">
           {(['strong', 'mid', 'fast'] as const).map((t) => (
             <div key={t}><label className="label">{t} model</label><input className="input font-mono text-xs" placeholder={placeholder[f.kind]?.[t]} value={f.models[t] ?? ''} onChange={(e) => setF({ ...f, models: { ...f.models, [t]: e.target.value } })} /></div>
