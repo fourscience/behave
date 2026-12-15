@@ -13,6 +13,10 @@ verify and G3. Flaky baseline: `apps/server/test/flow.test.ts` (around :156) fai
 - Web: the Admin › GitHub App page, linked from Profile for instance admins.
 - Examples: E1.1 to E1.7. E1.8 is limited to removing the settings and the reminder, because sources come in S3.
 - Blocked by: none.
+- Notes from goldfish verify:
+  - The web page has no automated test, because `apps/web` has no test setup; E1.1's form post is covered only on the server.
+  - In the E1.7 state the page offers *Delete* but not *Try again*, on purpose.
+  - Removing used and expired `oauth_states` rows is a follow-up.
 
 ## S2. `tokenFor`, lazy clients, base URLs and R3 guards (tier: risky)
 - Why: R3 and R4. This is the riskiest change, because it touches every source kind. Token sources must behave exactly as today.

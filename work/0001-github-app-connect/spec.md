@@ -43,7 +43,10 @@ Rules R1 to R7 with examples E1.1 to E6.6 are in [examples.md](examples.md), alo
 Routes, all under `/api`:
 - `POST github-app/manifest` takes `{organization?}` and returns the form target and manifest
 - `GET github-app/manifest/callback`
-- `GET github-app` and `DELETE github-app` (instance admin)
+- `GET github-app` and `DELETE github-app` (instance admin). GET returns `{status: 'none'}`, `{status: 'ready', slug, owner, html_url}` or
+  `{status: 'unreadable', error}` (E1.7). `POST github-app/manifest` returns 409 while any app settings exist. The app is named `Helion <random>`,
+  because GitHub app names must be unique. Callback errors redirect to the admin page with a fixed code (`expired`, `exists`, `secret`,
+  `forbidden` or `conversion`), never free text from the query.
 - `GET projects/:key/sources` (existing) gains `github_app: {slug} | null`, and `status` and `status_reason` on each source
 - `GET github-app/oauth/callback`
 - `GET github-app/setup`
