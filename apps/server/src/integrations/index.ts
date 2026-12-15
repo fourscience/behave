@@ -72,10 +72,19 @@ export function githubWebUrl(apiUrl?: string | null) {
   return githubApiUrl(apiUrl).replace(/\/api\/v3$/, '').replace('://api.github.com', '://github.com').replace(/:\/\/api\.([^/]+\.ghe\.com)/, '://$1');
 }
 
-const gh = (i: { token?: string; config: Record<string, string> }) => {
+/** GitHub says only "Bad credentials" on a 401: say what usually causes it. */
+const ghCall = (url: string, init: RequestInit & { accept?: string } = {}) => call(url, init).catch((e: Error) => {
+  if (!/ answered 401:/.test(e.message)) throw e;
+  throw httpError(502, `${e.message} - GitHub refused the token: it is expired, revoked or mistyped, or was made on another GitHub `
+    + `(a token from github.com does not work on ${new URL(url).host.replace(/^api\./, '')}; make it there). Save a new token in Sources.`);
+});
+
+const gh = (i: { name?: string; token?: string; config: Record<string, string> }) => {
+  if (!i.token) throw httpError(400, `No token saved for source "${i.name ?? `${i.config.owner}/${i.config.repo}`}": add one in Sources`);
   const base = githubApiUrl(i.config.api_url);
   const repo = `${i.config.owner}/${i.config.repo}`;
   const headers = { authorization: `Bearer ${i.token}`, 'x-github-api-version': '2022-11-28' };
+  const call = ghCall;
   return {
     repo,
     get: (p: string, accept?: string) => call(`${base}${p}`, { headers, accept }),
