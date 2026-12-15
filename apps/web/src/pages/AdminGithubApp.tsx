@@ -11,7 +11,7 @@ import { ErrorText, PageHeader, Spinner } from '../components/ui.tsx';
 type AppState = { status: 'none' | 'ready' | 'unreadable'; slug?: string; owner?: string; html_url?: string; error?: string };
 const ERRORS: Record<string, string> = {
   expired: 'This link expired. Start again.',
-  exists: 'A GitHub App is already set up. Delete the current settings first.',
+  exists: 'A GitHub App is already set up, so Helion did not keep the new one. GitHub may have just created an unused app: delete it on GitHub (Settings, Developer settings, GitHub Apps).',
   secret: 'Set APP_SECRET before using the GitHub App',
   forbidden: 'Only instance admins can manage the GitHub App.',
 };

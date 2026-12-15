@@ -85,3 +85,8 @@ and the UX row disables both.
 
 ## Goldfish 6 (verify): READY
 B1 and S1-S3 from review 5 are resolved, and there are no new blockers. One nit (an issue push to a *work*-only source) is applied: E4.7 now refuses it for any source without *tracker*.
+
+## S1 verify (goldfish): FAIL, then PASS
+- First pass: B1 (single use of the state had no failing test), S1 (a second create silently replaced the app), S2 (no reminder after delete), S3 (an empty APP_SECRET got through), plus nits.
+- Second pass: PASS. Every mutation of the state, 409, admin and secret checks turns the tests red.
+- Two nits were applied by the main session: the spec wording on the conversion message, and the `exists` message now warns about an unused app on GitHub.

@@ -46,7 +46,8 @@ Routes, all under `/api`:
 - `GET github-app` and `DELETE github-app` (instance admin). GET returns `{status: 'none'}`, `{status: 'ready', slug, owner, html_url}` or
   `{status: 'unreadable', error}` (E1.7). `POST github-app/manifest` returns 409 while any app settings exist. The app is named `Helion <random>`,
   because GitHub app names must be unique. Callback errors redirect to the admin page with a fixed code (`expired`, `exists`, `secret`,
-  `forbidden` or `conversion`), never free text from the query.
+  `forbidden` or `conversion`), never free text from the query, except GitHub's own
+  conversion error, which is shown after a fixed prefix and cut to 200 characters.
 - `GET projects/:key/sources` (existing) gains `github_app: {slug} | null`, and `status` and `status_reason` on each source
 - `GET github-app/oauth/callback`
 - `GET github-app/setup`
