@@ -269,6 +269,8 @@ export async function startRun(input: StartRun) {
       '\n# How this run works\nYou are in a fresh checkout of the repository on a branch made for this work item. Change the code, add or update tests and run them.',
       'Do not commit, push or open a pull request: Helion does that and the goldfish reviews the diff. End with a short report: what changed, which examples are covered, what you skipped, open risks.',
     ].join('\n\n').replace(/\n# Output\nReturn ONLY the complete markdown[^\n]*\n?/, '\n');
+    // A build writes its notes into this work item's folder, never into a project doc.
+    if (resolved && !resolved.workItemId) throw httpError(400, `A build writes its notes in the work item (e.g. build.md), not to the project doc ${resolved.path}`);
     return enqueueJob({
       projectId: input.projectId, w, userId: input.userId, harness: input.harness, runnerId: input.runnerId, source: input.source,
       provider, tier, prompt, target: resolved?.path ?? 'build.md', manifest, stepId: step?.id, skill, instructions: input.instructions,

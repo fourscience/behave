@@ -153,6 +153,9 @@ describe('no way around the keepers', () => {
     const r = await call('dev', 'DELETE', '/api/projects/CTX/roles/pm');
     expect(r.status).toBe(409);
     expect(r.body.error).toMatch(/still keeps context\/project.md/);
+    const a = await call('dev', 'DELETE', '/api/projects/CTX/roles/architect');
+    expect(a.status).toBe(409);
+    expect(a.body.error).toMatch(/keeps context\/architecture.md through its card/);
   });
 
   it('a doc dropped from the list can be deleted, not written', async () => {

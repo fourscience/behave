@@ -112,7 +112,7 @@ export async function docWriteRefusal(projectId: string, workItemId: string | nu
   // Deleting such a leftover (say, after a doc was renamed in Settings) is fine.
   if (!doc && !workItemId && /^context\//i.test(p)) return opts.deleting ? null : `${p} is not one of the project's context docs: an admin adds it under Settings → Context docs first`;
   // One spelling per doc: "Context/Project.md" would be a second file beside context/project.md.
-  if (doc && doc.path !== p) return `Write it as ${doc.path}: that is the context doc`;
+  if (doc && doc.path !== p) return opts.deleting ? null : `Write it as ${doc.path}: that is the context doc`;
   if (!doc || !doc.editors.length) return null;
   const roles = userId ? (await membership(projectId, userId))?.roles ?? [] : [];
   if (roles.some((r) => doc.editors.includes(r))) return null;

@@ -24,8 +24,8 @@ Option 2. A context doc is a project-level doc under `context/`. Its keepers are
 project's list and the roles whose cards keep it. Writes need a keeper role: REST saves, live (Yjs) editing, delete,
 agent runs (for the person who starts them), elephant proposals (applied by a person), imports and the harness API.
 No access level overrides it, admins included; admins change the keepers instead, and that is logged (in Settings,
-and when a role's card starts or stops keeping a doc). A role that keeps a doc in the project's list can't be removed
-until the keepers change, so a doc never silently opens up or locks.
+and when a role's card starts or stops keeping a doc). A role that keeps a doc (in the project's list or through its
+card) can't be removed until the doc is handed off, a logged change, so a doc never opens up or locks unnoticed.
 
 One doc, one path: doc paths are refused with `.`/`..`/empty segments or stray spaces (so `./context/project.md` can't
 sit beside `context/project.md`, in Helion or in the exported repo), a context doc is matched without case and must be

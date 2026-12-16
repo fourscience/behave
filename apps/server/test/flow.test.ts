@@ -341,6 +341,9 @@ describe('helion core loop', () => {
     expect((await call('po', 'DELETE', '/api/projects/HEL/roles/qa')).status).toBe(409);
     expect((await call('po', 'DELETE', '/api/projects/HEL/roles/sec')).status).toBe(409);
     expect((await call('po', 'DELETE', '/api/projects/HEL/library/flow/flow-security')).status).toBe(200);
+    // Its card keeps context/security.md: hand that off first, so no context doc opens up or locks unnoticed.
+    expect((await call('po', 'DELETE', '/api/projects/HEL/roles/sec')).status).toBe(409);
+    expect((await call('po', 'PATCH', '/api/projects/HEL/roles/sec', { rules: { context: [] } })).status).toBe(200);
     expect((await call('po', 'DELETE', '/api/projects/HEL/roles/sec')).status).toBe(200);
     const m = await call('po', 'GET', '/api/projects/HEL/members');
     expect(m.body.members.find((x: { id: string }) => x.id === dev).roles).toEqual(['dev', 'qa']);

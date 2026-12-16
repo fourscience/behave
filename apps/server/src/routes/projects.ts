@@ -195,6 +195,9 @@ export function projectRoutes(app: FastifyInstance) {
     // Removing a keeper could leave a context doc nobody may change, or open it to everyone: change its keepers first.
     const keeps = await sql`select path from context_docs where project_id = ${id} and ${role} = any(editors)`;
     if (keeps.length) throw httpError(409, `${role} still keeps ${keeps.map((k) => k.path).join(', ')}. Change the keepers under Settings → Context docs first.`);
+    const [own] = await sql`select rules from project_roles where project_id = ${id} and key = ${role}`;
+    const carded: string[] = (own?.rules?.context ?? []).map((c: { path: string }) => c.path);
+    if (carded.length) throw httpError(409, `${role} keeps ${carded.join(', ')} through its card. Hand those to another role (or the project's list) first, so no doc opens up or locks.`);
     const [r] = await sql`delete from project_roles where project_id = ${id} and key = ${role} returning name`;
     if (!r) throw httpError(404, `No role ${role}`);
     await sql`update project_members set roles = array_remove(roles, ${role}) where project_id = ${id}`;
