@@ -14,7 +14,7 @@ const json = (v: unknown) => text(JSON.stringify(v, null, 2));
 
 // The tools are thin: src/harness.ts does the work, and the REST API (/api/v1) and the helion CLI call the same functions.
 function buildServer(user: User) {
-  const server = new McpServer({ name: 'helion', version: '0.2.0' });
+  const server = new McpServer({ name: 'helion', version: '0.3.0' });
 
   server.registerTool('list_projects', { description: 'List the Helion projects you belong to.', inputSchema: {} }, async () => json(await h.listProjects(user)));
 
@@ -32,6 +32,16 @@ function buildServer(user: User) {
     description: 'Get a self-contained task for a fresh builder session on a work item: the skill, the rules, the work item and how to report back. Optional step (defaults to the open build step).',
     inputSchema: { key: z.string().describe('e.g. HEL-12'), step: z.string().optional() },
   }, async ({ key, step }) => text(await h.taskText(user, key, step)));
+
+  server.registerTool('list_context_docs', {
+    description: 'List the context docs of a project (project.md, house rules, architecture, coding guidelines…): who keeps each and whether you may change it. Read them before you work.',
+    inputSchema: { project: z.string().describe('Project key, e.g. HEL') },
+  }, async ({ project }) => json(await h.contextList(user, project)));
+
+  server.registerTool('read_doc', {
+    description: 'Read a project doc by its path (context/architecture.md, GLOSSARY.md, docs/adr/0001-x.md, work/12-slug/spec.md). Docs link to each other with relative .md links; follow (1-3) also returns the docs it links to, that many hops deep.',
+    inputSchema: { project: z.string().describe('Project key, e.g. HEL'), path: z.string(), follow: z.number().int().min(0).max(3).optional() },
+  }, async ({ project, path, follow }) => text(await h.docText(user, project, path, follow ?? 0)));
 
   server.registerTool('get_release', {
     description: 'Get a release by KEY@version (e.g. HEL@1.4.0): status, the work fixed in, shipped in and found in it, and its notes.',
@@ -59,7 +69,7 @@ function buildServer(user: User) {
   }, async ({ project, name }) => text(await h.getSkill(user, project, name)));
 
   server.registerTool('write_artifact', {
-    description: 'Write a markdown artifact of a work item as a new version, e.g. build.md (what changed, examples covered, skipped, risks), debug-log.md or handoff.md. Paths starting with "/" are project level (e.g. /GLOSSARY.md).',
+    description: 'Write a markdown artifact of a work item as a new version, e.g. build.md (what changed, examples covered, skipped, risks), debug-log.md or handoff.md. Paths starting with "/" are project level (e.g. /GLOSSARY.md); a context doc (/context/…) only if your role keeps it.',
     inputSchema: { key: z.string(), path: z.string(), content: z.string(), note: z.string().optional() },
   }, async ({ key, path, content, note }) => {
     const r = await h.writeArtifact(user, key, path, content, 'MCP', note);

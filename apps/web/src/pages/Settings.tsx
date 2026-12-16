@@ -6,6 +6,7 @@ import { queryClient } from '../lib/query.ts';
 import { useProject, useProjectKey } from '../lib/hooks.ts';
 import { ErrorText, Modal, PageHeader } from '../components/ui.tsx';
 import { RunnersSection } from '../components/Runners.tsx';
+import { ContextDocsSection } from '../components/ContextDocs.tsx';
 
 type Provider = { id: string; name: string; kind: string; base_url: string | null; models: Record<string, string>; has_key: boolean; env_key: boolean; defaults: Record<string, string> };
 
@@ -31,6 +32,8 @@ export function SettingsPage() {
         <div><label className="label">Description</label><textarea className="input" rows={2} disabled={!isAdmin} value={info.description} onChange={(e) => setInfo({ ...info, description: e.target.value })} /></div>
         {isAdmin && <button className="btn btn-primary" onClick={() => patch.mutate(info)}>Save</button>}
       </section>
+
+      <ContextDocsSection projectKey={key} />
 
       <section className="card space-y-3 p-4 sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="font-semibold">AI providers</h2>{isAdmin && <button className="btn" onClick={() => setEditing('new')}><Plus size={14} />Add provider</button>}</div>

@@ -27,7 +27,18 @@ export function rulesFromMeta(meta: Record<string, unknown>): RoleRules {
       return { path: file.trim(), stage: stage.trim() };
     }),
     flows: list(meta.flows),
+    // context: [architecture.md] or [architecture.md@index]; stored under context/
+    context: list(meta.context).map((c) => {
+      const [file, include = 'always'] = c.split('@');
+      return { path: contextPath(file.trim()), include: include.trim() === 'index' ? 'index' as const : 'always' as const };
+    }),
   };
+}
+
+/** Context docs live under context/: "architecture.md" becomes "context/architecture.md". */
+export function contextPath(p: string) {
+  const clean = p.replace(/^\/+/, '');
+  return clean.startsWith('context/') ? clean : `context/${clean}`;
 }
 
 export function parseRoleCard(text: string, fallbackKey: string): BuiltinRole {
@@ -51,6 +62,7 @@ export function roleCardFile(r: RoleDef & { preset?: boolean }) {
     `signs: ${arr(rules.signs)}`, `may-sign: ${arr(rules.maySign)}`, `owns-stages: ${arr(rules.ownsStages)}`,
     `produces: ${arr(rules.produces.map((p) => `${p.path}@${p.stage}`))}`,
     ...(rules.flows.length ? [`flows: ${arr(rules.flows)}`] : []),
+    ...(rules.context.length ? [`context: ${arr(rules.context.map((c) => `${c.path.replace(/^context\//, '')}${c.include === 'index' ? '@index' : ''}`))}`] : []),
     '---', r.card.trim() || `# ${r.name}\n\n${r.description}`, '',
   ].join('\n');
 }
@@ -84,6 +96,10 @@ export async function backfillBuiltinRoles() {
       update project_roles set rules = ${sql.json({ ...EMPTY_RULES, ...b.rules } as never)},
         card = case when card = '' then ${b.card} else card end
       where key = ${b.key} and rules = '{}'::jsonb`;
+    // Roles saved before roles owned context docs: give them the card's context docs once (the key marks it done).
+    await sql`
+      update project_roles set rules = rules || ${sql.json({ context: b.rules.context } as never)}
+      where key = ${b.key} and rules <> '{}'::jsonb and not (rules ? 'context')`;
   }
 }
 
@@ -110,7 +126,12 @@ export function assertRules(rules: RoleRules) {
     if (!/^\/?[a-z0-9][a-z0-9/_.-]*\.md$/i.test(p.path)) throw httpError(400, `Artifact "${p.path}": a markdown path like architecture.md`);
     if (!(STAGES as readonly string[]).includes(p.stage)) throw httpError(400, `Unknown stage ${p.stage} for ${p.path}`);
   }
+  for (const c of rules.context ?? []) {
+    if (!CONTEXT_DOC_PATH.test(c.path)) throw httpError(400, `Context doc "${c.path}": a markdown path under context/, like context/architecture.md`);
+  }
 }
+
+export const CONTEXT_DOC_PATH = /^context\/[a-z0-9][a-z0-9_-]*(\/[a-z0-9][a-z0-9_-]*)*\.md$/i;
 
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 

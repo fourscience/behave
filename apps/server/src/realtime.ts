@@ -4,6 +4,7 @@ import { membership, userFromToken, type User } from './auth.ts';
 import { onEvent } from './hub.ts';
 import { sql } from './db.ts';
 import { handleDocMessage, joinDoc, leaveDoc } from './collab.ts';
+import { docWriteRefusal } from './context.ts';
 
 type Presence = { userId: string; name: string; workItemId?: string; artifactId?: string; view?: string };
 type Client = {
@@ -69,7 +70,10 @@ export function realtime(app: FastifyInstance) {
         // One socket can edit one document at a time in this POC.
         for (const d of client.docs) leaveDoc(d, client.docConn);
         client.docs.clear();
-        client.docConn = { send, canEdit: user.is_admin || (m?.access ?? 'viewer') !== 'viewer', clientIds: new Set() };
+        // Editors may type, except in a context doc they don't hold an editor role of (they read it live).
+        const [doc] = await sql`select project_id, work_item_id, path from artifacts where id = ${msg.artifactId}`;
+        const canEdit = (user.is_admin || (m?.access ?? 'viewer') !== 'viewer') && !(await docWriteRefusal(doc.project_id, doc.work_item_id, doc.path, user.id));
+        client.docConn = { send, canEdit, clientIds: new Set() };
         client.docs.add(msg.artifactId);
         await joinDoc(msg.artifactId, client.docConn);
       } else if (msg.t === 'y-leave') {

@@ -6,6 +6,7 @@ color: sky
 preset: true
 order: 5
 description: Builds and reviews; signs G3 Merge and G4 Release as a peer.
+context: [coding-guidelines.md]
 ---
 # Developer
 

@@ -17,17 +17,19 @@ import { referencesFor, sourcesBrief } from '../sources.ts';
 import { slugify } from '../artifacts.ts';
 import { enqueueJob, postReviewOnPR } from '../runners/jobs.ts';
 import { actionsPrompt, parseActions } from '../actions.ts';
+import { assertCanWriteDoc } from '../context.ts';
+import { contextDocs, followLinks, fullPath } from '../context.ts';
 
 const MAX_REFS = 300_000;
 
 type Doc = { path: string; content: string; version?: number };
 
 export const CONTEXT_POLICY: Record<AgentName, { sees: string; never: string; thread: boolean; writes: boolean }> = {
-  elephant: { sees: 'every artifact of the work item, references attached for agents (Confluence, repo files, issues) here, on its parents or the project, the glossary, ADR titles and the thread', never: '-', thread: true, writes: true },
-  scout: { sees: 'glossary, ADRs, the work item artifacts and attached references (read-only research)', never: 'the thread', thread: false, writes: true },
-  builder: { sees: 'its ticket, the parent spec and examples, the glossary, attached references, the repositories it works in, and why earlier iterations were sent back (iterations.md)', never: 'the thread, other slices, reviews', thread: false, writes: true },
-  goldfish: { sees: 'only the artifacts under review, the glossary, ADRs and (verify) the PR diff', never: "the author's thread, plans, handoffs, build notes, earlier reviews, human comments, external references (import a page as a doc to have it reviewed)", thread: false, writes: true },
-  scribe: { sees: 'all artifacts, attached references and the activity log (facts only)', never: 'the thread', thread: false, writes: true },
+  elephant: { sees: 'every artifact of the work item, references attached for agents (Confluence, repo files, issues) here, on its parents or the project, the glossary, ADR titles, the context docs (project, house rules, role docs), docs linked from all of these, and the thread', never: '-', thread: true, writes: true },
+  scout: { sees: 'glossary, ADRs, the context docs, the work item artifacts, docs they link to and attached references (read-only research)', never: 'the thread', thread: false, writes: true },
+  builder: { sees: 'its ticket, the parent spec and examples, the glossary, the context docs (house rules, coding guidelines…) and project docs they link to, attached references, the repositories it works in, and why earlier iterations were sent back (iterations.md)', never: 'the thread, other slices, reviews', thread: false, writes: true },
+  goldfish: { sees: 'only the artifacts under review, the glossary, ADRs, the context docs and project docs linked from these, and (verify) the PR diff', never: "the author's thread, plans, handoffs, build notes, earlier reviews, human comments, external references (import a page as a doc to have it reviewed)", thread: false, writes: true },
+  scribe: { sees: 'all artifacts, the context docs, linked docs, attached references and the activity log (facts only)', never: 'the thread', thread: false, writes: true },
 };
 
 async function projectDocs(projectId: string, opts: { adrBodies: boolean }) {
@@ -89,6 +91,29 @@ async function buildContext(agent: AgentName, w: WorkItem | null, projectId: str
       break;
     }
   }
+  // Context docs: every agent gets the ones marked "always" and an index of all of them (with who keeps each).
+  const context = await contextDocs(projectId);
+  const index = ['# Context docs', 'The docs that define this project. Kept by the roles named; read the ones marked "on demand" when you need them.', '',
+    ...context.map((c) => `- [${c.title}](${c.path.replace(/^context\//, '')})${c.purpose ? `: ${c.purpose}` : ''} · kept by ${c.editors.join(', ') || 'the team'} · ${c.include === 'always' ? 'included below' : 'on demand'}${c.artifact?.size ? '' : ' (empty)'}`)].join('\n');
+  docs.unshift({ path: 'context/INDEX (generated).md', content: index });
+  const have = new Set(docs.map((d) => d.path));
+  for (const c of context) {
+    if (c.include !== 'always' || !c.artifact?.size || have.has(c.path)) continue;
+    const d = project.find((x) => x.path === c.path);
+    if (d) docs.splice(1, 0, d);
+  }
+  // Links: follow the .md links out of what the agent sees (2 hops), so it has the docs those point to.
+  // Project docs are open to every agent; other work items' docs only to the elephant, scout and scribe.
+  const parent = w.parent_id ? await getWorkItem(w.parent_id) : null;
+  const full = (d: Doc) => d.path.startsWith('parent/') ? fullPath(parent, d.path.slice(7)) : project.some((p) => p.path === d.path) || d.path.startsWith('context/') || d.path.startsWith('docs/') || d.path === 'GLOSSARY.md' ? d.path : fullPath(w, d.path);
+  const own = (target: string) => target.startsWith(fullPath(w, '')) || (!!parent && target.startsWith(fullPath(parent, '')));
+  // The generated index is left out: its links would pull in every "on demand" doc.
+  const linked = await followLinks(projectId, docs.filter((d) => !d.path.startsWith('diff/') && d.path !== 'context/INDEX (generated).md').map((d) => ({ path: full(d), content: d.content })), {
+    allow: (target, isItem) => !isItem || ['elephant', 'scout', 'scribe'].includes(agent) || (agent === 'builder' && own(target) && /(spec|examples|ux|ticket)\.md$/.test(target)),
+  });
+  for (const l of linked.docs) if (!docs.some((d) => full(d) === l.path)) docs.push({ path: l.path, content: l.content, version: l.version });
+  excluded.push(...linked.skipped);
+  if (linked.missing.length) warnings.push(`Broken links: ${linked.missing.slice(0, 5).join('; ')}${linked.missing.length > 5 ? ` and ${linked.missing.length - 5} more` : ''}`);
   // External references (Confluence pages, repo files, issues) marked "for agents", inherited down the hierarchy.
   const refs = await referencesFor(w, { content: true, onlyInContext: true });
   let budget = MAX_REFS;
@@ -155,6 +180,8 @@ export async function startRun(input: StartRun) {
 
   const rawTarget = input.chat ? undefined : input.target ?? step?.artifact ?? (skill ? SKILL_ARTIFACT[skill] : undefined);
   const resolved = rawTarget ? await resolvePath(input.projectId, w, rawTarget) : undefined;
+  // An agent writes a context doc only for someone who may change it.
+  if (resolved) await assertCanWriteDoc(input.projectId, resolved.workItemId, resolved.path, input.userId);
   const ctx = await buildContext(agent, w, input.projectId, step, resolved?.path, modes);
 
   // Model diversity: warn when the goldfish runs on the model that wrote what it reviews.

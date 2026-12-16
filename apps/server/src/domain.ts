@@ -16,8 +16,13 @@ export type RoleRules = {
   ownsStages: string[];  // stages whose steps wait on this role too
   produces: { path: string; stage: string; title?: string; optional?: boolean }[]; // a doc step per artifact
   flows: string[];       // only these flows; empty = every flow
+  context: ContextRule[]; // context docs this role owns: everyone and every agent reads them, only this role edits them
 };
-export const EMPTY_RULES: RoleRules = { signs: [], maySign: [], ownsStages: [], produces: [], flows: [] };
+/** A context doc a role owns, e.g. context/architecture.md. "always": every agent gets it; "index": listed, read on demand. */
+export type ContextRule = { path: string; title?: string; include?: ContextInclude };
+export const CONTEXT_INCLUDE = ['always', 'index'] as const;
+export type ContextInclude = (typeof CONTEXT_INCLUDE)[number];
+export const EMPTY_RULES: RoleRules = { signs: [], maySign: [], ownsStages: [], produces: [], flows: [], context: [] };
 export type RoleDef = { key: string; label: string; name: string; description: string; color: RoleColor; card: string; rules: RoleRules };
 export const ROLE_KEY = /^[a-z][a-z0-9-]{0,23}$/;
 

@@ -9,17 +9,24 @@ import { markdown } from '@codemirror/lang-markdown';
 import { HighlightStyle, syntaxHighlighting } from '@codemirror/language';
 import { tags } from '@lezer/highlight';
 import { yCollab } from 'y-codemirror.next';
-import { Eye, Pencil, Columns2, History, Save, MessageSquare, CheckCheck, Trash2, Bot } from 'lucide-react';
+import { Eye, Pencil, Columns2, History, Save, MessageSquare, CheckCheck, Trash2, Bot, Link2, Lock } from 'lucide-react';
+import { useNavigate } from 'react-router';
 import { api } from '../lib/api.ts';
 import { queryClient } from '../lib/query.ts';
 import { rt } from '../lib/realtime.ts';
-import { useMe } from '../lib/hooks.ts';
+import { useMe, useProjectKey } from '../lib/hooks.ts';
 import { Avatar, ErrorText, Markdown, Spinner, timeAgo } from './ui.tsx';
 
 type Artifact = {
   id: string; path: string; title: string; version: number; content: string; work_item_id: string | null; project_id: string; unsaved: boolean;
   versions: { version: number; source: string; note: string | null; created_at: string; created_by_name: string | null; run_id: string | null }[];
   reads: { version: number; name: string; user_id: string; read_at: string }[];
+  project_key: string;
+  /** Set when this is a context doc: who keeps it, and whether you may change it. */
+  context: { title: string; purpose: string; include: 'always' | 'index'; editors: string[]; editor_names: string[]; can_edit: boolean } | null;
+  /** Links out of this doc (id null: nothing there yet) and docs that link here, as paths in the repo layout. */
+  links: { href: string; path: string | null; id: string | null }[];
+  backlinks: { id: string; path: string }[];
 };
 
 const COLORS = ['#e11d48', '#0284c7', '#16a34a', '#9333ea', '#ea580c', '#0d9488'];
@@ -54,14 +61,19 @@ const docChrome = EditorView.theme({
   '.cm-foldPlaceholder': { backgroundColor: 'var(--color-stone-100)', color: 'var(--color-stone-500)', border: '1px solid var(--color-stone-300)' },
 });
 
-export function DocEditor({ artifactId, canEdit, projectId, workItemId, onDeleted }: { artifactId: string; canEdit: boolean; projectId: string; workItemId?: string; onDeleted?: () => void }) {
+export function DocEditor({ artifactId, canEdit: mayEdit, projectId, workItemId, onDeleted }: { artifactId: string; canEdit: boolean; projectId: string; workItemId?: string; onDeleted?: () => void }) {
   const me = useMe();
+  const key = useProjectKey();
+  const navigate = useNavigate();
   const art = useArtifact(artifactId);
-  const [mode, setMode] = useState<'edit' | 'split' | 'read'>(canEdit && !window.matchMedia('(max-width: 767px)').matches ? 'split' : 'read');
+  // A context doc is changed only by its keepers; everyone else reads it.
+  const canEdit = mayEdit && (art.data?.context?.can_edit ?? true);
+  const [mode, setMode] = useState<'edit' | 'split' | 'read'>(mayEdit && !window.matchMedia('(max-width: 767px)').matches ? 'split' : 'read');
+  useEffect(() => { if (art.data && !canEdit) setMode('read'); }, [art.data?.id, canEdit]); // eslint-disable-line react-hooks/exhaustive-deps
   const [text, setText] = useState('');
   const [peers, setPeers] = useState<{ name: string; color: string }[]>([]);
   const [synced, setSynced] = useState(false);
-  const [panel, setPanel] = useState<'none' | 'history' | 'comments'>('none');
+  const [panel, setPanel] = useState<'none' | 'history' | 'comments' | 'links'>('none');
   const [viewVersion, setViewVersion] = useState<number | null>(null);
   const host = useRef<HTMLDivElement>(null);
 
@@ -122,6 +134,8 @@ export function DocEditor({ artifactId, canEdit, projectId, workItemId, onDelete
   if (!art.data) return <div className="p-6"><Spinner /></div>;
   const a = art.data;
   const latest = a.versions[0];
+  const docHref = (id: string) => `/p/${a.project_key || key}/docs?id=${id}`;
+  const docLink = (href: string) => { const l = a.links.find((x) => x.href === href); return l?.id ? docHref(l.id) : undefined; };
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex flex-wrap items-center gap-2 border-b border-stone-200 bg-white px-3 py-2">
@@ -137,11 +151,20 @@ export function DocEditor({ artifactId, canEdit, projectId, workItemId, onDelete
             <button className={`rounded px-1.5 py-0.5 ${mode === 'read' ? 'bg-stone-200' : ''}`} onClick={() => setMode('read')} title="Read"><Eye size={13} /></button>
           </div>
           <button className={`btn btn-ghost px-2 ${panel === 'comments' ? 'bg-stone-200' : ''}`} onClick={() => setPanel(panel === 'comments' ? 'none' : 'comments')} title="Comments"><MessageSquare size={14} /></button>
+          <button className={`btn btn-ghost px-2 ${panel === 'links' ? 'bg-stone-200' : ''}`} onClick={() => setPanel(panel === 'links' ? 'none' : 'links')} title="Links to and from this doc"><Link2 size={14} />{a.links.length + a.backlinks.length > 0 && <span className="text-xs">{a.links.length + a.backlinks.length}</span>}</button>
           <button className={`btn btn-ghost px-2 ${panel === 'history' ? 'bg-stone-200' : ''}`} onClick={() => setPanel(panel === 'history' ? 'none' : 'history')} title="Versions and readers"><History size={14} /></button>
           {canEdit && <button className="btn" onClick={() => save.mutate(prompt('Version note (optional)') ?? undefined)} disabled={save.isPending} title="Save the current text as a numbered version. Gates and reviews refer to versions."><Save size={14} /><span className="hidden sm:inline">Save version</span></button>}
           {canEdit && onDeleted && <button className="btn btn-ghost px-2 text-rose-600" onClick={() => confirm(`Delete ${a.path}?`) && del.mutate()} title="Delete"><Trash2 size={14} /></button>}
         </div>
       </div>
+      {a.context && (
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-violet-200 bg-violet-50 px-3 py-1.5 text-xs text-violet-900">
+          <Lock size={12} /><b>Context doc</b>
+          <span>kept by {a.context.editor_names.join(', ') || 'the team'}{a.context.can_edit ? ' (you can change it)' : ': you read it, they change it'}</span>
+          <span className="text-violet-700">· {a.context.include === 'always' ? 'every agent and harness reads it' : 'agents read it on demand'}</span>
+          {a.context.purpose && <span className="text-violet-700">· {a.context.purpose}</span>}
+        </div>
+      )}
       <ErrorText error={save.error} />
       <div className="relative flex min-h-0 flex-1">
         <div data-doc-body className={`min-w-0 flex-1 overflow-auto bg-white ${mode === 'read' ? 'hidden' : ''}`}>
@@ -153,9 +176,9 @@ export function DocEditor({ artifactId, canEdit, projectId, workItemId, onDelete
             {viewVersion !== null && old.data ? (
               <>
                 <div className="mb-3 flex items-center gap-2 rounded-md bg-amber-50 px-3 py-2 text-sm">Viewing v{viewVersion}<button className="btn ml-auto" onClick={() => setViewVersion(null)}>Back to live</button></div>
-                <Markdown>{old.data.content}</Markdown>
+                <Markdown docLink={docLink}>{old.data.content}</Markdown>
               </>
-            ) : text.trim() ? <Markdown>{text}</Markdown> : <p className="text-sm text-stone-400">Empty. Write here, or run an agent on this step.</p>}
+            ) : text.trim() ? <Markdown docLink={docLink}>{text}</Markdown> : <p className="text-sm text-stone-400">Empty. Write here, or run an agent on this step.</p>}
           </div>
         )}
         {panel === 'history' && (
@@ -180,6 +203,19 @@ export function DocEditor({ artifactId, canEdit, projectId, workItemId, onDelete
                 </li>
               ))}
             </ul>
+          </aside>
+        )}
+        {panel === 'links' && (
+          <aside className="absolute inset-y-0 right-0 z-10 w-72 shrink-0 overflow-auto border-l border-stone-200 bg-white p-3 text-sm shadow-lg md:static md:shadow-none">
+            <h3 className="label">Links from here</h3>
+            {a.links.length ? <ul className="space-y-1">{a.links.map((l) => (
+              <li key={l.href} className="font-mono text-xs">{l.id ? <a className="underline" href={docHref(l.id)} onClick={(e) => { e.preventDefault(); navigate(docHref(l.id!)); }}>{l.path}</a>
+                : <span className="text-rose-700" title="Nothing at this path yet">{l.path ?? l.href} (missing)</span>}</li>))}</ul>
+              : <p className="text-xs text-stone-500">None. Link a doc with a relative link, e.g. <code>[house rules](../context/house-rules.md)</code>: agents and harnesses follow links to get the full context.</p>}
+            <h3 className="label mt-4">Linked from</h3>
+            {a.backlinks.length ? <ul className="space-y-1">{a.backlinks.map((l) => (
+              <li key={l.id} className="font-mono text-xs"><a className="underline" href={docHref(l.id)} onClick={(e) => { e.preventDefault(); navigate(docHref(l.id)); }}>{l.path}</a></li>))}</ul>
+              : <p className="text-xs text-stone-500">No doc links here yet.</p>}
           </aside>
         )}
         {panel === 'comments' && <Comments artifactId={artifactId} canRevise={canEdit} workItemId={workItemId} path={art.data.path} />}

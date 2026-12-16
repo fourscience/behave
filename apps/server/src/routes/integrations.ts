@@ -11,6 +11,7 @@ import { loadItem } from './work.ts';
 import { exportFiles } from '../export.ts';
 import { serverUrl } from './docs.ts';
 import { getWorkItem } from '../workitems.ts';
+import { assertCanWriteDoc } from '../context.ts';
 
 const KINDS = ['github', 'jira', 'bitbucket', 'confluence'] as const;
 const REQUIRED: Record<Kind, string[]> = { github: ['owner', 'repo'], jira: ['base_url', 'email', 'project_key'], bitbucket: ['workspace', 'repo_slug'], confluence: ['base_url'] };
@@ -203,6 +204,7 @@ export function integrationRoutes(app: FastifyInstance) {
     const body = z.object({ path: z.string().trim().regex(/^[\w./-]+\.md$/, 'A path ending in .md').optional() }).parse(req.body ?? {});
     const path = body.path ?? l.artifact_path ?? fallback;
     const content = `<!-- Imported from ${fresh.url} (${fresh.state || 'current'}) on ${new Date().toISOString().slice(0, 10)}. Re-import under Links to refresh. -->\n${fresh.content ?? ''}`;
+    await assertCanWriteDoc(l.project_id, l.work_item_id, path, user.id);
     const a = await getOrCreateArtifact(l.project_id, l.work_item_id, path, user.id);
     await writeVersion(a.id, content, { userId: user.id, source: 'import', note: `imported from ${fresh.title}` });
     await sql`update external_links set artifact_path = ${path}, content = ${fresh.content?.slice(0, MAX_REF) ?? null}, state = ${fresh.state}, fetched_at = now(), updated_at = now() where id = ${l.id}`;

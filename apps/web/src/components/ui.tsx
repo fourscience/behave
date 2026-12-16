@@ -3,6 +3,7 @@ import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { X, Sunrise, SunMedium, Sun, Sunset, Moon, Loader2 } from 'lucide-react';
 import type { Role, RoleColor, RoleDef } from '../lib/types.ts';
+import { useNavigate } from 'react-router';
 
 export const ROLE_COLOR: Record<RoleColor, string> = {
   amber: 'bg-amber-100 text-amber-800', lime: 'bg-lime-100 text-lime-800', teal: 'bg-teal-100 text-teal-800',
@@ -113,8 +114,24 @@ export function Tabs<T extends string>({ tabs, value, onChange }: { tabs: { id: 
   );
 }
 
-export function Markdown({ children }: { children: string }) {
-  return <div className="prose-doc"><ReactMarkdown remarkPlugins={[remarkGfm]}>{children}</ReactMarkdown></div>;
+/**
+ * Rendered markdown. `docLink` turns a link to another doc (a relative .md link) into a link inside Helion:
+ * it gets the href and returns where to go, or undefined to leave the link as it is.
+ */
+export function Markdown({ children, docLink }: { children: string; docLink?: (href: string) => string | undefined }) {
+  const navigate = useNavigate();
+  return (
+    <div className="prose-doc">
+      <ReactMarkdown remarkPlugins={[remarkGfm]} components={docLink ? {
+        a: ({ href = '', children: c }) => {
+          const to = docLink(decodeURI(href.split('#')[0]));
+          if (to) return <a href={to} className="doc-link" onClick={(e) => { e.preventDefault(); navigate(to); }} title={`Open ${href}`}>{c}</a>;
+          if (/\.md(#.*)?$/i.test(href) && !/^[a-z]+:/i.test(href)) return <span className="text-rose-700 underline decoration-dotted" title={`No doc at ${href} yet`}>{c}</span>;
+          return <a href={href} target="_blank" rel="noreferrer">{c}</a>;
+        },
+      } : undefined}>{children}</ReactMarkdown>
+    </div>
+  );
 }
 
 export function ErrorText({ error }: { error: unknown }) {

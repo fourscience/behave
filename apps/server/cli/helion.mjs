@@ -26,6 +26,8 @@ Read
   helion task <KEY-n> [--step id]                  a self-contained task for a fresh session (pipe it into any agent)
   helion skill <KEY> <name>                        a skill's SKILL.md
   helion release <KEY@version>                     a release: notes and the work found in, fixed in, shipped in it
+  helion context <PROJECT>                         the context docs (project, house rules, role docs): who keeps each
+  helion doc <PROJECT> <path> [--follow N]         a doc by path (context/architecture.md, work/12-x/spec.md); --follow adds linked docs
   helion sources <KEY> | read <KEY> <source> <ref> | search <KEY> <source> <query>
 
 Write
@@ -202,6 +204,9 @@ export async function main(argv, io = { out: (s) => process.stdout.write(s.endsW
     case 'show': return print(await api('GET', `/api/v1/items/${enc(need(rest[0], 'work item key'))}`, undefined, { raw: true }));
     case 'task': return print(await api('GET', `/api/v1/items/${enc(need(rest[0], 'work item key'))}/task${flags.step ? `?step=${enc(flags.step)}` : ''}`, undefined, { raw: true }));
     case 'skill': return print(await api('GET', `/api/v1/projects/${enc(need(rest[0], 'project key'))}/skills/${enc(need(rest[1], 'skill name'))}`, undefined, { raw: true }));
+    case 'context': return print((await api('GET', `/api/v1/projects/${enc(need(rest[0], 'project key'))}/context`))
+      .map((d) => `${d.path}\t${d.title}\tkept by ${d.editors.join(', ') || 'the team'}${d.you_can_edit ? '\tyou can edit' : ''}`).join('\n') || 'No context docs.');
+    case 'doc': return print(await api('GET', `/api/v1/projects/${enc(need(rest[0], 'project key'))}/docs/${need(rest[1], 'doc path').replace(/^\/+/, '').split('/').map(enc).join('/')}${flags.follow ? `?follow=${enc(flags.follow === true ? '2' : flags.follow)}` : ''}`, undefined, { raw: true }));
     case 'release': return print(await api('GET', `/api/v1/releases/${enc(need(rest[0], 'KEY@version'))}`));
     case 'sources': return print((await api('GET', `/api/v1/projects/${enc(need(rest[0], 'project key'))}/sources`)).map((s) => `- ${s}`).join('\n') || 'No sources connected.');
     case 'read': return print(await api('GET', `/api/v1/projects/${enc(need(rest[0], 'project key'))}/sources/${enc(need(rest[1], 'source'))}?ref=${enc(need(rest[2], 'ref'))}`, undefined, { raw: true }));

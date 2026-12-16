@@ -136,6 +136,13 @@ describe('helion CLI', () => {
     expect((await cli(['projects'], { t: 'hln_wrong' })).err).toMatch(/401/);
   });
 
+  it('lists the context docs and reads a doc with the docs it links to', async () => {
+    expect((await cli(['context', 'CLI'])).out).toMatch(/context\/project.md\tProject\tkept by po, pm\tyou can edit\ncontext\/house-rules.md\tHouse rules\tkept by po, dev\tyou can edit/);
+    const d = await cli(['doc', 'CLI', 'context/project.md', '--follow']);
+    expect(d.out).toMatch(/^<document path="context\/project.md" version="1">/);
+    expect(d.out).toContain('<document path="context/house-rules.md"');
+  });
+
   it('runs a session in a local checkout with any harness, then reports back and completes the step', async () => {
     const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'helion-session-'));
     const g = (...a: string[]) => execFileSync('git', a, { cwd: repo, env: { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' } });

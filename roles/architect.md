@@ -9,6 +9,7 @@ signs: []
 may-sign: [G2]
 owns-stages: [specify, plan]
 produces: [architecture.md@specify]
+context: [architecture.md]
 ---
 # Architect
 

@@ -9,6 +9,7 @@ signs: []
 may-sign: [G5]
 owns-stages: [learn]
 produces: []
+context: [data-model.md@index]
 ---
 # Data / analytics
 

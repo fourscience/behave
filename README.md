@@ -154,6 +154,32 @@ Gates G1–G5 are signed by the roles the flow names. The server refuses a signa
 
 An admin can override any of these, but must give a reason, and the reason is logged.
 
+### Context docs: what defines the project, and who keeps it
+**Context docs** are project docs under `context/` that define and shape the project: `context/project.md`
+(grows with the project), `context/house-rules.md`, and the docs each role keeps: the architect's
+`context/architecture.md`, the developers' `context/coding-guidelines.md` (shared with a tech lead), QA's
+`context/test-strategy.md`, UX's `context/design-principles.md`, security, operations, data…
+
+- **Everyone reads them; only their keepers change them.** A context doc is changed only by a member holding one of
+  its editor roles: saving, live editing, deleting, an agent run, an elephant proposal, an import or a harness write
+  through the CLI, REST or MCP are all refused otherwise. No access level overrides it, admin included: admins pick
+  the keepers instead (**Settings → Context docs**, logged). So QA reads `context/project.md` but can't change it.
+- **Where they come from.** The project's own list (Settings; a new project starts with project.md and house rules,
+  kept by PO + PM and PO + Dev) and the `context:` rule on role cards (**People & roles → Card & flow rules →
+  Keeps these context docs**). Adding a role starts its docs from a template.
+- **Agents and harnesses read them.** Every agent run gets an index of the context docs (who keeps each) and the full
+  text of those marked *every agent reads it*; the others are read on demand. The harness task (`helion task`,
+  `get_task`) carries the same. `helion context HEL` lists them.
+
+**Links between docs.** Docs link to each other with plain relative markdown links, resolved in the repo layout
+(project docs at the root, a work item's under `work/<n>-<slug>/`), so they work in Helion, for agents and in the
+exported repo: `[house rules](house-rules.md)`, `[glossary](../GLOSSARY.md)`, from a spec
+`[architecture](../../context/architecture.md)`; a leading `/` is the project root. In Helion a link opens the doc,
+and **Links** shows where a doc points (missing targets in red) and what links to it. Agents follow links two hops
+from what they see (a builder or goldfish only into project docs, not other work items; broken links come back as
+warnings). Harnesses traverse them with `helion doc HEL context/project.md --follow 2`, the MCP tool `read_doc`, or
+`GET /api/v1/projects/HEL/docs/<path>?follow=2`.
+
 ### Growing ideas: idea → proof → committed, or cut
 A work item has a **maturity**. Horizons and arcs usually start as an **idea**: they can be framed and
 shaped (sunrise), but nothing past `shape` runs until the item is **committed**. **Proof of concept**
@@ -289,14 +315,14 @@ MCP is one way in; companies that deny MCP use the same functions over plain HTT
 - **REST** under `/api/v1` with `Authorization: Bearer hln_…` (a token from your profile): `projects`,
   `projects/HEL/items`, `items/HEL-12` (markdown), `items/HEL-12/task?step=build`,
   `PUT items/HEL-12/artifacts/build.md`, `POST items/HEL-12/messages`, `POST items/HEL-12/steps/build/complete`,
-  `releases/HEL@1.4.0`, `projects/HEL/skills/<name>`, `projects/HEL/sources` (plus `sources/<name>?ref=` and
+  `releases/HEL@1.4.0`, `projects/HEL/context`, `projects/HEL/docs/<path>?follow=2`, `projects/HEL/skills/<name>`, `projects/HEL/sources` (plus `sources/<name>?ref=` and
   `sources/<name>/search?q=`).
 - **CLI**: `curl $HELION/cli.mjs -o ~/.local/bin/helion.mjs` (Node 20+, no dependencies), then
   `helion login --url … --token hln_…`, or set `HELION_URL` and `HELION_TOKEN` in CI.
   `helion session HEL-12 --harness claude` writes the task to a file, runs Claude Code (or `codex`,
   `copilot`, or any command with `{task_file}`) in the current checkout, writes `build.md` from the git
   changes if the harness didn't, posts a note and, with `--yes`, completes the step. Other commands:
-  `projects`, `items`, `show`, `task`, `skill`, `release`, `sources`, `read`, `search`, `write`, `post`, `done`.
+  `projects`, `items`, `show`, `task`, `skill`, `release`, `context`, `doc`, `sources`, `read`, `search`, `write`, `post`, `done`.
 - **Sandbox**: the same command inside `docker run … node:22` with the repository mounted.
   **Settings → Runners** also gives a sandboxed self-hosted runner command.
 

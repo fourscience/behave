@@ -4,10 +4,11 @@ import { logActivity } from '../activity.ts';
 import { httpError, membership, projectIdFromKey, requireProject, requireUser } from '../auth.ts';
 import { randomToken } from '../crypto.ts';
 import { sql } from '../db.ts';
-import { EMPTY_RULES, ROLE_COLORS, ROLE_KEY, STAGES } from '../domain.ts';
+import { CONTEXT_INCLUDE, EMPTY_RULES, ROLE_COLORS, ROLE_KEY, STAGES } from '../domain.ts';
 import { publish } from '../hub.ts';
 import { ensureProjectDocs } from '../artifacts.ts';
-import { assertRoles, assertRules, builtinRoles, listRoles, presetRoles, roleSuggestions, roleUsage, seedRoles } from '../roles.ts';
+import { CONTEXT_DOC_PATH, contextPath, assertRoles, assertRules, builtinRoles, listRoles, presetRoles, roleSuggestions, roleUsage, seedRoles } from '../roles.ts';
+import { contextDocs, ensureContextArtifacts, seedContextDocs } from '../context.ts';
 
 const roleList = z.array(z.string()).default([]);
 const roleFields = z.object({
@@ -22,6 +23,7 @@ const roleFields = z.object({
     ownsStages: z.array(z.enum(STAGES)).default([]),
     produces: z.array(z.object({ path: z.string().trim().min(1), stage: z.enum(STAGES), title: z.string().optional(), optional: z.boolean().optional() })).default([]),
     flows: z.array(z.string()).default([]),
+    context: z.array(z.object({ path: z.string().trim().min(1).transform(contextPath), title: z.string().optional(), include: z.enum(CONTEXT_INCLUDE).optional() })).default([]),
   }).optional(),
 });
 const access = z.enum(['admin', 'editor', 'viewer']);
@@ -55,6 +57,7 @@ export function projectRoutes(app: FastifyInstance) {
     await sql`insert into project_members (project_id, user_id, access, roles) values (${p.id}, ${user.id}, 'admin', ${body.roles.length ? body.roles : ['po', 'dev']})`;
     await sql`insert into ai_providers (project_id, name, kind, models) values (${p.id}, 'Offline mock', 'mock', ${sql.json({ strong: 'mock-strong', mid: 'mock-mid', fast: 'mock-fast' })})`;
     await ensureProjectDocs(p.id, user.id);
+    await seedContextDocs(p.id);
     await logActivity({ projectId: p.id, userId: user.id, action: 'project.created', summary: `created project ${key}` });
     return p;
   });
@@ -80,6 +83,42 @@ export function projectRoutes(app: FastifyInstance) {
   });
 
   // Roles: each project defines its own hats, starting from the preset.
+  // ---- context docs: the project's own list; role-owned ones come from role rules ----
+  app.get('/api/projects/:key/context', async (req) => {
+    const id = await projectIdFromKey((req.params as { key: string }).key);
+    const { user, member } = await requireProject(req, id);
+    const docs = await contextDocs(id);
+    return docs.map((d) => ({ ...d, can_edit: member.access !== 'viewer' && (!d.editors.length || member.roles.some((r) => d.editors.includes(r))) && !!user }));
+  });
+
+  app.put('/api/projects/:key/context', async (req) => {
+    const id = await projectIdFromKey((req.params as { key: string }).key);
+    const { user } = await requireProject(req, id, 'admin');
+    const docs = z.array(z.object({
+      path: z.string().trim().min(1).transform(contextPath).refine((p) => CONTEXT_DOC_PATH.test(p), 'A markdown path under context/, like context/project.md'),
+      title: z.string().trim().max(80).default(''),
+      purpose: z.string().trim().max(300).default(''),
+      editors: z.array(z.string()).default([]),
+      include: z.enum(CONTEXT_INCLUDE).default('always'),
+    })).max(50).parse(req.body);
+    if (new Set(docs.map((d) => d.path)).size !== docs.length) throw httpError(400, 'Each context doc once');
+    await assertRoles(id, [...new Set(docs.flatMap((d) => d.editors))]);
+    const before = await sql`select path, editors from context_docs where project_id = ${id}`;
+    await sql.begin(async (tx) => {
+      await tx`delete from context_docs where project_id = ${id}`;
+      for (const [i, d] of docs.entries())
+        await tx`insert into context_docs (project_id, path, title, purpose, editors, include, position) values (${id}, ${d.path}, ${d.title}, ${d.purpose}, ${d.editors}, ${d.include}, ${i})`;
+    });
+    await ensureContextArtifacts(id);
+    // Who may change which doc is a policy change: log it in full.
+    const changes = docs.filter((d) => JSON.stringify(before.find((b) => b.path === d.path)?.editors ?? null) !== JSON.stringify(d.editors))
+      .map((d) => `${d.path} editors: ${d.editors.join(', ') || 'anyone with edit access'}`);
+    const removed = before.filter((b) => !docs.some((d) => d.path === b.path)).map((b) => `${b.path} is no longer a context doc`);
+    await logActivity({ projectId: id, userId: user.id, action: 'context.updated', summary: `updated the context docs${[...changes, ...removed].length ? `: ${[...changes, ...removed].join('; ')}` : ''}` });
+    publish({ projectId: id, type: 'project.updated' });
+    return contextDocs(id);
+  });
+
   app.get('/api/projects/:key/roles', async (req) => {
     const id = await projectIdFromKey((req.params as { key: string }).key);
     await requireProject(req, id);
@@ -105,7 +144,8 @@ export function projectRoutes(app: FastifyInstance) {
       insert into project_roles (project_id, key, label, name, description, color, card, rules, position)
       values (${id}, ${body.key}, ${body.label}, ${body.name}, ${description}, ${color}, ${card}, ${sql.json(rules as never)}, ${next})
       returning key, label, name, description, color, card, rules, position`;
-    await logActivity({ projectId: id, userId: user.id, action: 'role.created', summary: `added the ${body.name} role (${body.key})` });
+    await logActivity({ projectId: id, userId: user.id, action: 'role.created', summary: `added the ${body.name} role (${body.key})${rules.context.length ? `, keeper of ${rules.context.map((c) => c.path).join(', ')}` : ''}` });
+    await ensureContextArtifacts(id);
     // A role that comes with rules changes the effective flows, so open work picks it up now.
     if (Object.values(rules).some((v) => Array.isArray(v) && v.length)) {
       const { recompute } = await import('../workitems.ts');
@@ -127,6 +167,7 @@ export function projectRoutes(app: FastifyInstance) {
         position = coalesce(${body.position ?? null}, position), card = coalesce(${body.card ?? null}, card),
         rules = coalesce(${body.rules ? sql.json(body.rules as never) : null}, rules)
       where project_id = ${id} and key = ${role} returning key, label, name, description, color, card, rules, position`;
+    if (r && body.rules) await ensureContextArtifacts(id);
     if (r && body.rules) {
       // New required steps or signers apply to open work at once: bring its steps up to date.
       const { recompute } = await import('../workitems.ts');

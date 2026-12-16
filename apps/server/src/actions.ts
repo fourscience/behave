@@ -12,18 +12,20 @@ import { LEVEL_KEYS, type Level } from './domain.ts';
 import { listLibrary } from './library.ts';
 import { createWorkItem, getWorkItem, reparent, type WorkItem } from './workitems.ts';
 import { getOrCreateArtifact, resolvePath, writeVersion } from './artifacts.ts';
+import { docWriteRefusal } from './context.ts';
 
 /**
  * Proposals are written by a model that reads outside text (references, docs), so their paths are narrow:
  * no "..", no dot folders, and project docs only as the glossary or under docs/ - never AGENTS.md,
  * CLAUDE.md or other files a repository export would hand to coding agents.
  */
-const SAFE_PATH = 'Not a path the elephant may write: use a work item doc such as brief.md, or /GLOSSARY.md or /docs/…';
+const SAFE_PATH = 'Not a path the elephant may write: use a work item doc such as brief.md, or /GLOSSARY.md, /docs/… or a context doc /context/…';
 function safePath(p: string) {
   const parts = p.replace(/^\//, '').split('/');
   if (parts.some((x) => !x || x.startsWith('.'))) return false;
   // docs/METHOD.md is handed to coding agents by the repository export, like AGENTS.md.
-  if (p.startsWith('/')) return p === '/GLOSSARY.md' || (p.startsWith('/docs/') && p !== '/docs/METHOD.md');
+  // Context docs (/context/…) too: agents read them, but a person holding the doc's editor role applies the change.
+  if (p.startsWith('/')) return p === '/GLOSSARY.md' || (p.startsWith('/docs/') && p !== '/docs/METHOD.md') || p.startsWith('/context/');
   return true;
 }
 
@@ -133,7 +135,7 @@ export async function actionsPrompt(projectId: string, projectKey: string, inIte
     'Actions:',
     `- create: a work item. level is horizon, arc, ray, slice or spark (levels only go down: horizon > arc > ray > slice > spark; any level can be skipped). parent is a work item key such as ${projectKey}-12, "#ref" of an earlier create in the same block${here}. Leave parent out for top level. flow is optional: one of ${flows.join(', ')}, or "none" for a horizon or arc that only rolls up its children. ref names the item for later actions in the block. maturity "idea" marks an ambitious idea not yet bet on (it stays in sunrise until its G1 commits it); leave it out for committed work.`,
     `- update: change the title, summary or parent of a work item ("item" as above; parent "none" moves it to the top).`,
-    `- write_doc: write a markdown document of a work item (item as above) as a new version, e.g. brief.md, arcs.md, rays.md, spec.md. Leave item out and start the path with "/" for a project document such as /GLOSSARY.md. mode is "append" unless you say "replace", which writes the whole document: replace only a document you can see in full here (Helion refuses otherwise). You may write to project documents only as /GLOSSARY.md or under /docs/ (e.g. /docs/adr/0003-name.md).`,
+    `- write_doc: write a markdown document of a work item (item as above) as a new version, e.g. brief.md, arcs.md, rays.md, spec.md. Leave item out and start the path with "/" for a project document such as /GLOSSARY.md. mode is "append" unless you say "replace", which writes the whole document: replace only a document you can see in full here (Helion refuses otherwise). You may write to project documents only as /GLOSSARY.md, under /docs/ (e.g. /docs/adr/0003-name.md), or to a context doc under /context/ (e.g. /context/project.md); a context doc is applied only by someone holding one of its editor roles.`,
     'Rules: propose only what the human asked for or agreed to, and use the glossary terms. Keep titles short and summaries to one or two sentences. Never propose signing gates or completing steps: humans own the gates. If something is unclear, ask one question instead of proposing.',
   ].join('\n');
 }
@@ -187,6 +189,8 @@ async function applyOne(a: Action, ctx: { projectId: string; projectKey: string;
       if (!projectLevel && !a.item) throw new Error('Name the work item the document belongs to, or start the path with "/" for a project document');
       const w = a.item ? await findItem(projectId, projectKey, a.item, refs, home) : null;
       const r = await resolvePath(projectId, w, a.path);
+      const refusal = await docWriteRefusal(projectId, r.workItemId, r.path, userId);
+      if (refusal) throw new Error(refusal);
       const doc = await getOrCreateArtifact(projectId, r.workItemId, r.path, userId);
       const [cur] = await sql`select content, version from artifacts where id = ${doc.id}`;
       const createdNow = !!w && [...refs.values()].some((x) => x.id === w.id);

@@ -6,6 +6,7 @@ color: violet
 preset: true
 order: 4
 description: Plans risk-based testing and co-signs G2 Ready.
+context: [test-strategy.md]
 ---
 # QA
 

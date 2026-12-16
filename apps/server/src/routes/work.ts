@@ -15,6 +15,7 @@ import { CONTEXT_POLICY, startRun } from '../agents/runner.ts';
 import { publish } from '../hub.ts';
 import { logActivity } from '../activity.ts';
 import { getOrCreateArtifact, resolvePath, writeVersion } from '../artifacts.ts';
+import { assertCanWriteDoc } from '../context.ts';
 
 export async function loadItem(req: FastifyRequest, id: string, min: 'viewer' | 'editor' | 'admin' = 'viewer') {
   const w = await getWorkItem(id);
@@ -228,6 +229,7 @@ export function workRoutes(app: FastifyInstance) {
     const { w, user } = await loadItem(req, m.work_item_id, 'editor');
     const { path, mode } = z.object({ path: z.string().min(1), mode: z.enum(['append', 'replace']).default('append') }).parse(req.body);
     const r = await resolvePath(w.project_id, w, path);
+    await assertCanWriteDoc(w.project_id, r.workItemId, r.path, user.id);
     const a = await getOrCreateArtifact(w.project_id, r.workItemId, r.path, user.id);
     const [cur] = await sql`select content from artifacts where id = ${a.id}`;
     const content = mode === 'append' && cur.content.trim() ? `${cur.content.trimEnd()}\n\n${m.body}\n` : `${m.body}\n`;

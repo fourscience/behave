@@ -14,11 +14,14 @@ import { encrypt } from '../crypto.ts';
 import { DEFAULT_MODELS } from '../agents/providers.ts';
 import { config } from '../config.ts';
 import type { FlowDef } from '../domain.ts';
+import { assertCanWriteDoc, contextDocAt, docWriteRefusal, linksOf, roleNames } from '../context.ts';
 
 async function loadArtifact(req: FastifyRequest, id: string, min: 'viewer' | 'editor' = 'viewer') {
   const [a] = await sql<Artifact[]>`select * from artifacts where id = ${id}`;
   if (!a) throw httpError(404, 'Artifact not found');
   const { user, member } = await requireProject(req, a.project_id, min);
+  // Changing a context doc (saving, snapshotting, deleting) needs one of its editor roles.
+  if (min === 'editor') await assertCanWriteDoc(a.project_id, a.work_item_id, a.path, user.id);
   return { a, user, member };
 }
 
@@ -38,6 +41,7 @@ export function docRoutes(app: FastifyInstance) {
     const pid = await projectIdFromKey((req.params as { key: string }).key);
     const { user } = await requireProject(req, pid, 'editor');
     const body = z.object({ path: z.string().regex(/^[\w./-]+\.md$/, 'A relative path ending in .md'), work_item_id: z.string().uuid().nullish(), content: z.string().default('') }).parse(req.body);
+    await assertCanWriteDoc(pid, body.work_item_id ?? null, body.path.replace(/^\/+/, ''), user.id);
     const a = await getOrCreateArtifact(pid, body.work_item_id ?? null, body.path.replace(/^\/+/, ''), user.id);
     if (body.content) await writeVersion(a.id, body.content, { userId: user.id, source: 'human', note: 'created' });
     await logActivity({ projectId: pid, workItemId: body.work_item_id, userId: user.id, action: 'artifact.created', summary: `created ${body.path}` });
@@ -45,7 +49,7 @@ export function docRoutes(app: FastifyInstance) {
   });
 
   app.get('/api/artifacts/:id', async (req) => {
-    const { a } = await loadArtifact(req, (req.params as { id: string }).id);
+    const { a, user } = await loadArtifact(req, (req.params as { id: string }).id);
     const versions = await sql`
       select v.version, v.source, v.note, v.created_at, u.name as created_by_name, v.run_id from artifact_versions v
       left join users u on u.id = v.created_by where v.artifact_id = ${a.id} order by v.version desc`;
@@ -54,7 +58,12 @@ export function docRoutes(app: FastifyInstance) {
     const [last] = await sql`select content from artifact_versions where artifact_id = ${a.id} order by version desc limit 1`;
     const current = live ?? a.content;
     const { ydoc: _y, ...rest } = a as Artifact & { ydoc?: unknown };
-    return { ...rest, content: current, versions, reads, unsaved: !!last && last.content !== current };
+    // Context docs: who keeps it and whether this person may change it. Links: where it points, and what points here.
+    const ctx = await contextDocAt(a.project_id, a.work_item_id, a.path);
+    const refusal = ctx ? await docWriteRefusal(a.project_id, a.work_item_id, a.path, user.id) : null;
+    const context = ctx ? { title: ctx.title, purpose: ctx.purpose, include: ctx.include, editors: ctx.editors, editor_names: await roleNames(a.project_id, ctx.editors), can_edit: !refusal } : null;
+    const [{ key: project_key }] = await sql`select key from projects where id = ${a.project_id}`;
+    return { ...rest, project_key, content: current, versions, reads, unsaved: !!last && last.content !== current, context, ...(await linksOf(a.project_id, { ...a, content: current })) };
   });
 
   app.put('/api/artifacts/:id', async (req) => {

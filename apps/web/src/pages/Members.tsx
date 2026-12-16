@@ -194,7 +194,7 @@ function ColorPick({ value, onChange }: { value: RoleColor; onChange: (c: RoleCo
   );
 }
 
-const NO_RULES: RoleRules = { signs: [], maySign: [], ownsStages: [], produces: [], flows: [] };
+const NO_RULES: RoleRules = { signs: [], maySign: [], ownsStages: [], produces: [], flows: [], context: [] };
 
 /** A role's card and the rules that add it to every flow of the project. */
 function RoleDetails({ role, isAdmin, ruled, onSave }: { role: RoleDef; isAdmin: boolean; ruled: RoleUse[]; onSave: (p: Partial<RoleDef>) => void }) {
@@ -203,6 +203,8 @@ function RoleDetails({ role, isAdmin, ruled, onSave }: { role: RoleDef; isAdmin:
   const [card, setCard] = useState(role.card ?? '');
   const [rules, setRules] = useState<RoleRules>({ ...NO_RULES, ...role.rules });
   const [produce, setProduce] = useState({ path: '', stage: 'specify' });
+  const [keep, setKeep] = useState('');
+  const kept = rules.context ?? [];
   const gates = [...new Set(['G1', 'G2', 'G3', 'G4', 'G5', ...Object.keys(meta.data?.gates ?? {})])];
   const stages = (meta.data?.stages ?? []).filter((x) => x !== 'done');
   const toggle = (k: 'signs' | 'maySign' | 'ownsStages' | 'flows', v: string) => {
@@ -241,6 +243,16 @@ function RoleDetails({ role, isAdmin, ruled, onSave }: { role: RoleDef; isAdmin:
                 <input className="input w-40 py-0.5 font-mono text-xs" placeholder="architecture.md" value={produce.path} onChange={(e) => setProduce({ ...produce, path: e.target.value })} />
                 <select className="input w-auto py-0.5 text-xs" value={produce.stage} onChange={(e) => setProduce({ ...produce, stage: e.target.value })}>{stages.map((st) => <option key={st}>{st}</option>)}</select>
                 <button type="button" className="btn py-0.5 text-xs" disabled={!produce.path.trim()} onClick={() => { setRules({ ...rules, produces: [...rules.produces, { path: produce.path.trim(), stage: produce.stage }] }); setProduce({ ...produce, path: '' }); }}><Plus size={11} />Add</button>
+              </div>}</div>
+            <div><div className="text-xs text-stone-500">Keeps these context docs (everyone and every agent reads them; only this role changes them)</div>
+              <ul className="space-y-0.5">{kept.map((c, i) => (
+                <li key={c.path} className="flex items-center gap-2 text-xs"><code>{c.path}</code>
+                  <label className="flex items-center gap-1" title="Off: agents get it listed and read it when they need it"><input type="checkbox" checked={(c.include ?? 'always') === 'always'} onChange={() => setRules({ ...rules, context: kept.map((x, j) => (j === i ? { ...x, include: (x.include ?? 'always') === 'always' ? 'index' : 'always' } : x)) })} />every agent reads it</label>
+                  {isAdmin && <button type="button" className="text-stone-400" aria-label={`Remove ${c.path}`} onClick={() => setRules({ ...rules, context: kept.filter((_, j) => j !== i) })}><Trash2 size={11} /></button>}
+                </li>))}</ul>
+              {isAdmin && <div className="mt-1 flex gap-1">
+                <input className="input w-56 py-0.5 font-mono text-xs" placeholder="context/coding-guidelines.md" value={keep} onChange={(e) => setKeep(e.target.value)} aria-label="Context doc path" />
+                <button type="button" className="btn py-0.5 text-xs" disabled={!keep.trim()} onClick={() => { const p = keep.trim().replace(/^\/+/, ''); setRules({ ...rules, context: [...kept, { path: p.startsWith('context/') ? p : `context/${p}`, include: 'always' }] }); setKeep(''); }}><Plus size={11} />Add</button>
               </div>}</div>
             <div><div className="text-xs text-stone-500">Only in these flows (none ticked: every flow)</div>
               <div className="flex flex-wrap gap-2">{flows.map((f) => <label key={f.key} className="flex items-center gap-1 text-xs"><input type="checkbox" checked={rules.flows.includes(f.key)} onChange={() => toggle('flows', f.key)} />{f.name}</label>)}</div></div>

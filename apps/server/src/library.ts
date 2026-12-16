@@ -76,6 +76,12 @@ export async function seedBuiltins() {
   });
   const { backfillBuiltinRoles } = await import('./roles.ts');
   await backfillBuiltinRoles();
+  // Projects from before context docs: start their context docs once (a project's setting marks it done).
+  const { ensureContextArtifacts } = await import('./context.ts');
+  for (const { id } of await sql`select id from projects where not (settings ? 'context_started')`) {
+    await ensureContextArtifacts(id);
+    await sql`update projects set settings = settings || '{"context_started": true}'::jsonb where id = ${id}`;
+  }
   return items.length;
 }
 

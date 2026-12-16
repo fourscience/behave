@@ -6,6 +6,7 @@
 //   PUT  /api/v1/items/:ref/artifacts/*  {content, note}     POST /api/v1/items/:ref/messages {body}
 //   POST /api/v1/items/:ref/steps/:step/complete {note}      GET  /api/v1/releases/:ref           (HEL@1.4.0)
 //   GET  /api/v1/projects/:key/skills/:name (markdown)       GET  /api/v1/projects/:key/sources
+//   GET  /api/v1/projects/:key/context                     GET  /api/v1/projects/:key/docs/*?follow=0..3 (markdown)
 //   GET  /api/v1/projects/:key/sources/:source?ref=          GET  /api/v1/projects/:key/sources/:source/search?q=
 //   GET  /cli.mjs  the CLI itself
 import fs from 'node:fs';
@@ -41,6 +42,12 @@ export function harnessRoutes(app: FastifyInstance) {
     const p = req.params as { ref: string; step: string };
     const { note } = z.object({ note: z.string().optional() }).parse(req.body ?? {});
     return h.completeStep(requireUser(req), p.ref, p.step, 'API', note);
+  });
+  app.get('/api/v1/projects/:key/context', async (req) => h.contextList(requireUser(req), (req.params as { key: string }).key));
+  app.get('/api/v1/projects/:key/docs/*', async (req, reply) => {
+    const p = req.params as { key: string; '*': string };
+    const { follow } = z.object({ follow: z.coerce.number().int().min(0).max(3).default(0) }).parse(req.query);
+    return md(reply, await h.docText(requireUser(req), p.key, p['*'], follow));
   });
   app.get('/api/v1/releases/:ref', async (req) => h.releaseText(requireUser(req), (req.params as { ref: string }).ref));
   app.get('/api/v1/projects/:key/skills/:name', async (req, reply) => {
