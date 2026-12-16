@@ -5,6 +5,7 @@ import { config } from './config.ts';
 import { sql } from './db.ts';
 import { publish } from './hub.ts';
 import { openDocText, replaceOpenDoc } from './collab.ts';
+import { httpError } from './auth.ts';
 
 export type Artifact = {
   id: string;
@@ -57,8 +58,20 @@ export async function findArtifact(projectId: string, workItemId: string | null,
   return a;
 }
 
+/**
+ * A doc path must be one name for one file: no "." or ".." or empty segments, no leading slash or surrounding spaces,
+ * so "./context/project.md" can't sit beside "context/project.md" (in Helion or in the exported repo).
+ * context/ is for the project's context docs only, never a work item's docs.
+ */
+export function assertDocPath(workItemId: string | null, p: string) {
+  const bad = p !== p.trim() || p.startsWith('/') || p.split('/').some((s) => !s || s === '.' || s === '..' || s !== s.trim());
+  if (bad) throw httpError(400, `"${p}" is not a clean doc path: no "." or ".." segments, double or leading slashes, or spaces around names`);
+  if (workItemId && /^context\//i.test(p)) throw httpError(400, `context/ holds the project's context docs: write "/${p.replace(/^context/i, 'context')}" for the project doc, or pick another name for this work item's doc`);
+}
+
 export async function getOrCreateArtifact(projectId: string, workItemId: string | null, p: string, userId: string | null, initial = '') {
   const found = await findArtifact(projectId, workItemId, p);
+  if (!found) assertDocPath(workItemId, p);
   if (found) return found;
   const [a] = await sql<Artifact[]>`
     insert into artifacts (project_id, work_item_id, kind, path, title, content, updated_by)

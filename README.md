@@ -176,8 +176,9 @@ An admin can override any of these, but must give a reason, and the reason is lo
 exported repo: `[house rules](house-rules.md)`, `[glossary](../GLOSSARY.md)`, from a spec
 `[architecture](../../context/architecture.md)`; a leading `/` is the project root. In Helion a link opens the doc,
 and **Links** shows where a doc points (missing targets in red) and what links to it. Agents follow links two hops
-from what they see (a builder or goldfish only into project docs, not other work items; broken links come back as
-warnings). Harnesses traverse them with `helion doc HEL context/project.md --follow 2`, the MCP tool `read_doc`, or
+from what they see; a builder only into project docs and its own or parent's spec, examples, UX and ticket, a goldfish
+only into context docs, the glossary and ADRs; broken links come back as warnings. Doc paths have one spelling: no
+`./`, `..` or double slashes, and `context/` holds only the project's context docs. Harnesses traverse them with `helion doc HEL context/project.md --follow 2`, the MCP tool `read_doc`, or
 `GET /api/v1/projects/HEL/docs/<path>?follow=2`.
 
 ### Growing ideas: idea → proof → committed, or cut

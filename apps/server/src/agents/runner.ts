@@ -109,7 +109,13 @@ async function buildContext(agent: AgentName, w: WorkItem | null, projectId: str
   const own = (target: string) => target.startsWith(fullPath(w, '')) || (!!parent && target.startsWith(fullPath(parent, '')));
   // The generated index is left out: its links would pull in every "on demand" doc.
   const linked = await followLinks(projectId, docs.filter((d) => !d.path.startsWith('diff/') && d.path !== 'context/INDEX (generated).md').map((d) => ({ path: full(d), content: d.content })), {
-    allow: (target, isItem) => !isItem || ['elephant', 'scout', 'scribe'].includes(agent) || (agent === 'builder' && own(target) && /(spec|examples|ux|ticket)\.md$/.test(target)),
+    allow: (target, isItem) => {
+      if (['elephant', 'scout', 'scribe'].includes(agent)) return true;
+      // The goldfish reads only the project's standards (context docs, glossary, ADRs), never plans or handoffs.
+      if (agent === 'goldfish') return !isItem && (target.startsWith('context/') || target === 'GLOSSARY.md' || target.startsWith('docs/adr/'));
+      // The builder: project docs, and the spec, examples, UX or ticket at the top of its own or its parent's folder.
+      return !isItem || (own(target) && /^work\/\d+-[^/]+\/(spec|examples|ux|ticket)\.md$/.test(target));
+    },
   });
   for (const l of linked.docs) if (!docs.some((d) => full(d) === l.path)) docs.push({ path: l.path, content: l.content, version: l.version });
   excluded.push(...linked.skipped);

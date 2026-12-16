@@ -3,7 +3,7 @@ export type Role = string;
 export type RoleColor = 'amber' | 'lime' | 'teal' | 'fuchsia' | 'violet' | 'sky' | 'rose' | 'orange' | 'emerald' | 'indigo' | 'stone';
 export type RoleRules = { signs: string[]; maySign: string[]; ownsStages: string[]; produces: { path: string; stage: string; title?: string; optional?: boolean }[]; flows: string[]; context?: { path: string; title?: string; include?: 'always' | 'index' }[] };
 /** A context doc (context/…): defines the project; everyone and every agent reads it, only its editor roles change it. */
-export type ContextDoc = { path: string; title: string; purpose: string; include: 'always' | 'index'; editors: string[]; keepers: string[]; artifact: { id: string; version: number; size: number } | null; can_edit: boolean };
+export type ContextDoc = { path: string; title: string; purpose: string; include: 'always' | 'index'; editors: string[]; keepers: string[]; list_editors: string[]; artifact: { id: string; version: number; size: number } | null; can_edit: boolean };
 /** One definition per role: key, label, name, color, description, the role card (markdown) and its flow rules. */
 export type RoleDef = { key: string; label: string; name: string; description?: string; color: RoleColor; position?: number; card?: string; rules?: RoleRules };
 export type Access = 'admin' | 'editor' | 'viewer';

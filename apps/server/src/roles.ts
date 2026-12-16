@@ -37,7 +37,7 @@ export function rulesFromMeta(meta: Record<string, unknown>): RoleRules {
 
 /** Context docs live under context/: "architecture.md" becomes "context/architecture.md". */
 export function contextPath(p: string) {
-  const clean = p.replace(/^\/+/, '');
+  const clean = p.trim().replace(/^\/+/, '').replace(/^context\//i, 'context/');
   return clean.startsWith('context/') ? clean : `context/${clean}`;
 }
 
@@ -131,7 +131,7 @@ export function assertRules(rules: RoleRules) {
   }
 }
 
-export const CONTEXT_DOC_PATH = /^context\/[a-z0-9][a-z0-9_-]*(\/[a-z0-9][a-z0-9_-]*)*\.md$/i;
+export const CONTEXT_DOC_PATH = /^context\/[a-z0-9][a-z0-9_-]*(\/[a-z0-9][a-z0-9_-]*)*\.md$/;
 
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 

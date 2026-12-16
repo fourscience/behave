@@ -23,12 +23,21 @@ Docs also refer to each other, and an agent working from one doc should be able 
 Option 2. A context doc is a project-level doc under `context/`. Its keepers are the union of the roles ticked in the
 project's list and the roles whose cards keep it. Writes need a keeper role: REST saves, live (Yjs) editing, delete,
 agent runs (for the person who starts them), elephant proposals (applied by a person), imports and the harness API.
-No access level overrides it, admins included; admins change the keepers instead, and that is logged.
+No access level overrides it, admins included; admins change the keepers instead, and that is logged (in Settings,
+and when a role's card starts or stops keeping a doc). A role that keeps a doc in the project's list can't be removed
+until the keepers change, so a doc never silently opens up or locks.
+
+One doc, one path: doc paths are refused with `.`/`..`/empty segments or stray spaces (so `./context/project.md` can't
+sit beside `context/project.md`, in Helion or in the exported repo), a context doc is matched without case and must be
+written with its own spelling, `context/` is closed to work item docs (no item doc can shadow a context doc for
+agents), and a path under `context/` that isn't a context doc can't be written (only deleted) until an admin adds it.
 
 Links are plain relative markdown links resolved in the export layout (project docs at the root, work item docs under
 `work/<n>-<slug>/`), so one link works in Helion, for agents and in the repository. Agents follow links two hops
-within a character budget; a builder or goldfish follows them only into project docs (their isolation rules hold);
-broken links become warnings. Harnesses read with `follow` over REST, MCP or the CLI.
+within a character budget; broken links become warnings. Isolation holds: the elephant, scout and scribe follow any
+link; the builder follows links into project docs and into the spec, examples, UX or ticket at the top of its own or
+its parent's folder (never reviews or other slices); the goldfish only into context docs, the glossary and ADRs
+(never plans or handoffs, even project-level ones). Harnesses read with `follow` over REST, MCP or the CLI.
 
 ## Consequences
 - The elephant may now propose writes under `/context/`. It reads outside text, so a change still needs a person
@@ -37,6 +46,12 @@ broken links become warnings. Harnesses read with `follow` over REST, MCP or the
 - Paths are fixed under `context/`; a doc elsewhere is not a context doc.
 - Every agent run carries the "always" docs: large ones cost context. Mark them "on demand" instead.
 - Backlinks scan the project's docs on each read: fine for a POC, an index table when projects get big.
+- Live editing checks the keeper rule when a person opens the doc. If keepers change while it is open, the change
+  applies the next time they open it; saving a version is checked every time.
+- Harness reads (`helion doc`, `read_doc`) are a person's reads with their token: any member reads any doc and its
+  links. Agent isolation applies to Helion's own agent runs, not to a harness a person runs.
+- Seeded keepers are only roles the project has; a project without PO, PM or Dev gets an open doc until an admin
+  picks keepers.
 
 ## Revisit when
 - Teams want keepers per section of a doc, review-before-change (a gate) on context docs, or context docs per work area.

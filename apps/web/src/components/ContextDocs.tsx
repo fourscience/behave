@@ -23,8 +23,9 @@ export function ContextDocsSection({ projectKey }: { projectKey: string }) {
   const roles = project.data?.roles ?? [];
   const docs = useContextDocs(projectKey);
   const [own, setOwn] = useState<Own[]>([]);
-  const fromServer = (docs.data ?? []).filter((d) => d.keepers.includes('project')).map(({ path, title, purpose, include, keepers, editors }) =>
-    ({ path, title, purpose, include, editors: editors.filter((e) => !keepers.includes(e)) })); // role keepers come from role rules, not this list
+  // Settings edits the project's own list; roles that keep a doc through their card are shown, not stored here.
+  const fromServer = (docs.data ?? []).filter((d) => d.keepers.includes('project')).map(({ path, title, purpose, include, list_editors }) =>
+    ({ path, title, purpose, include, editors: list_editors }));
   useEffect(() => { if (docs.data) setOwn(fromServer); }, [docs.data]); // eslint-disable-line react-hooks/exhaustive-deps
   const save = useMutation({
     mutationFn: () => api(`/api/projects/${projectKey}/context`, { method: 'PUT', body: own }),
@@ -54,7 +55,9 @@ export function ContextDocsSection({ projectKey }: { projectKey: string }) {
             <input className="input py-1 text-xs" disabled={!isAdmin} placeholder="What it is for (one line)" value={d.purpose} onChange={(e) => set(i, { purpose: e.target.value })} />
             <div className="flex flex-wrap items-center gap-2 text-xs"><span className="text-stone-500">Kept by</span>
               {roles.map((r) => <label key={r.key} className="flex items-center gap-1"><input type="checkbox" disabled={!isAdmin} checked={d.editors.includes(r.key)} onChange={() => set(i, { editors: d.editors.includes(r.key) ? d.editors.filter((x) => x !== r.key) : [...d.editors, r.key] })} />{r.label}</label>)}
-              {!d.editors.length && <span className="text-amber-700">nobody ticked: anyone with edit access</span>}
+              {(() => { const byCard = docs.data?.find((x) => x.path === d.path)?.keepers.filter((k) => k !== 'project') ?? [];
+                return byCard.length ? <span className="text-stone-500">· also {byCard.map((k) => roles.find((r) => r.key === k)?.label ?? k).join(', ')} (role card)</span>
+                  : !d.editors.length && <span className="text-amber-700">nobody ticked: anyone with edit access</span>; })()}
             </div>
           </div>
         ))}

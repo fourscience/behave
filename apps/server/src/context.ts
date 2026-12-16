@@ -11,7 +11,7 @@
 import path from 'node:path';
 import { sql } from './db.ts';
 import { httpError, membership } from './auth.ts';
-import { getOrCreateArtifact, writeVersion } from './artifacts.ts';
+import { assertDocPath, getOrCreateArtifact, writeVersion } from './artifacts.ts';
 import { EMPTY_RULES, type ContextInclude } from './domain.ts';
 import { listRoles } from './roles.ts';
 
@@ -19,6 +19,7 @@ export type ContextDoc = {
   path: string; title: string; purpose: string; include: ContextInclude;
   editors: string[];            // role keys that may change it; empty = anyone with edit access
   keepers: string[];            // 'project' and/or the role keys whose card owns it
+  list_editors: string[];       // the editors set in the project's own list (Settings edits these)
   artifact: { id: string; version: number; size: number } | null;
 };
 
@@ -67,14 +68,15 @@ export async function contextDocs(projectId: string): Promise<ContextDoc[]> {
     select path, title, purpose, editors, include from context_docs where project_id = ${projectId} order by position, path`;
   const roles = await listRoles(projectId);
   const out = new Map<string, ContextDoc>();
-  for (const d of own) out.set(d.path, { ...d, title: d.title || titleOf(d.path), keepers: ['project'], artifact: null });
+  for (const d of own) out.set(d.path, { ...d, editors: [...d.editors], title: d.title || titleOf(d.path), keepers: ['project'], list_editors: d.editors, artifact: null });
   for (const r of roles) {
     for (const c of { ...EMPTY_RULES, ...r.rules }.context) {
       const cur = out.get(c.path);
       if (cur) {
-        if (!cur.editors.includes(r.key) && cur.editors.length) cur.editors.push(r.key);
+        // A role that keeps a doc is one of its editors, also when the project list said "anyone".
+        if (!cur.editors.includes(r.key)) cur.editors.push(r.key);
         cur.keepers.push(r.key);
-      } else out.set(c.path, { path: c.path, title: c.title || titleOf(c.path), purpose: '', include: c.include ?? 'always', editors: [r.key], keepers: [r.key], artifact: null });
+      } else out.set(c.path, { path: c.path, title: c.title || titleOf(c.path), purpose: '', include: c.include ?? 'always', editors: [r.key], keepers: [r.key], list_editors: [], artifact: null });
     }
   }
   const docs = [...out.values()];
@@ -88,10 +90,10 @@ export async function contextDocs(projectId: string): Promise<ContextDoc[]> {
   return docs;
 }
 
-/** The context doc at this location, if it is one. Work item docs never are. */
+/** The context doc at this location, if it is one (matched without case). Work item docs never are. */
 export async function contextDocAt(projectId: string, workItemId: string | null, p: string) {
-  if (workItemId || !p.startsWith('context/')) return undefined;
-  return (await contextDocs(projectId)).find((d) => d.path === p);
+  if (workItemId || !/^context\//i.test(p)) return undefined;
+  return (await contextDocs(projectId)).find((d) => d.path.toLowerCase() === p.toLowerCase());
 }
 
 export async function roleNames(projectId: string, keys: string[]) {
@@ -104,8 +106,13 @@ export async function roleNames(projectId: string, keys: string[]) {
  * A context doc: only a member holding one of its editor roles. No access level overrides it, an admin
  * included: admins change who edits it instead (and that is logged).
  */
-export async function docWriteRefusal(projectId: string, workItemId: string | null, p: string, userId: string | null): Promise<string | null> {
+export async function docWriteRefusal(projectId: string, workItemId: string | null, p: string, userId: string | null, opts: { deleting?: boolean } = {}): Promise<string | null> {
   const doc = await contextDocAt(projectId, workItemId, p);
+  // Under context/ but not a context doc (any spelling): nobody writes there until an admin adds it in Settings.
+  // Deleting such a leftover (say, after a doc was renamed in Settings) is fine.
+  if (!doc && !workItemId && /^context\//i.test(p)) return opts.deleting ? null : `${p} is not one of the project's context docs: an admin adds it under Settings → Context docs first`;
+  // One spelling per doc: "Context/Project.md" would be a second file beside context/project.md.
+  if (doc && doc.path !== p) return `Write it as ${doc.path}: that is the context doc`;
   if (!doc || !doc.editors.length) return null;
   const roles = userId ? (await membership(projectId, userId))?.roles ?? [] : [];
   if (roles.some((r) => doc.editors.includes(r))) return null;
@@ -113,8 +120,9 @@ export async function docWriteRefusal(projectId: string, workItemId: string | nu
   return `${p} is a context doc kept by ${names}: everyone reads it, only ${names} change it`;
 }
 
-export async function assertCanWriteDoc(projectId: string, workItemId: string | null, p: string, userId: string | null) {
-  const refusal = await docWriteRefusal(projectId, workItemId, p, userId);
+export async function assertCanWriteDoc(projectId: string, workItemId: string | null, p: string, userId: string | null, opts: { deleting?: boolean } = {}) {
+  if (!opts.deleting) assertDocPath(workItemId, p); // a bad path is a 400 before any keeper question
+  const refusal = await docWriteRefusal(projectId, workItemId, p, userId, opts);
   if (refusal) throw httpError(403, refusal);
 }
 
@@ -129,9 +137,10 @@ export async function ensureContextArtifacts(projectId: string) {
 }
 
 export async function seedContextDocs(projectId: string) {
+  const have = (await listRoles(projectId)).map((r) => r.key);
   for (const [i, d] of DEFAULT_CONTEXT.entries())
     await sql`insert into context_docs (project_id, path, title, purpose, editors, include, position)
-      values (${projectId}, ${d.path}, ${d.title}, ${d.purpose}, ${d.editors}, ${d.include}, ${i}) on conflict do nothing`;
+      values (${projectId}, ${d.path}, ${d.title}, ${d.purpose}, ${d.editors.filter((e) => have.includes(e))}, ${d.include}, ${i}) on conflict do nothing`;
   await ensureContextArtifacts(projectId);
   await sql`update projects set settings = settings || '{"context_started": true}'::jsonb where id = ${projectId}`;
 }

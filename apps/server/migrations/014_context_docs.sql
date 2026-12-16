@@ -12,7 +12,10 @@ create table context_docs (
   primary key (project_id, path)
 );
 
+-- Keepers are only roles the project has (a project without PM gets PO alone).
 insert into context_docs (project_id, path, title, purpose, editors, position)
-select id, 'context/project.md', 'Project', 'What we build, for whom, and where it stands. Grows with the project.', '{po,pm}', 0 from projects;
+select p.id, 'context/project.md', 'Project', 'What we build, for whom, and where it stands. Grows with the project.',
+  array(select r.key from project_roles r where r.project_id = p.id and r.key in ('po', 'pm') order by r.key desc), 0 from projects p;
 insert into context_docs (project_id, path, title, purpose, editors, position)
-select id, 'context/house-rules.md', 'House rules', 'Rules every person, agent and harness follows here.', '{po,dev}', 1 from projects;
+select p.id, 'context/house-rules.md', 'House rules', 'Rules every person, agent and harness follows here.',
+  array(select r.key from project_roles r where r.project_id = p.id and r.key in ('po', 'dev') order by r.key desc), 1 from projects p;

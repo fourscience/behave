@@ -16,12 +16,12 @@ import { config } from '../config.ts';
 import type { FlowDef } from '../domain.ts';
 import { assertCanWriteDoc, contextDocAt, docWriteRefusal, linksOf, roleNames } from '../context.ts';
 
-async function loadArtifact(req: FastifyRequest, id: string, min: 'viewer' | 'editor' = 'viewer') {
+async function loadArtifact(req: FastifyRequest, id: string, min: 'viewer' | 'editor' = 'viewer', opts: { deleting?: boolean } = {}) {
   const [a] = await sql<Artifact[]>`select * from artifacts where id = ${id}`;
   if (!a) throw httpError(404, 'Artifact not found');
   const { user, member } = await requireProject(req, a.project_id, min);
   // Changing a context doc (saving, snapshotting, deleting) needs one of its editor roles.
-  if (min === 'editor') await assertCanWriteDoc(a.project_id, a.work_item_id, a.path, user.id);
+  if (min === 'editor') await assertCanWriteDoc(a.project_id, a.work_item_id, a.path, user.id, opts);
   return { a, user, member };
 }
 
@@ -100,7 +100,7 @@ export function docRoutes(app: FastifyInstance) {
   });
 
   app.delete('/api/artifacts/:id', async (req) => {
-    const { a, user } = await loadArtifact(req, (req.params as { id: string }).id, 'editor');
+    const { a, user } = await loadArtifact(req, (req.params as { id: string }).id, 'editor', { deleting: true });
     await sql`delete from artifacts where id = ${a.id}`;
     await logActivity({ projectId: a.project_id, workItemId: a.work_item_id, userId: user.id, action: 'artifact.deleted', summary: `deleted ${a.path}` });
     publish({ projectId: a.project_id, type: 'artifact.deleted', id: a.id, workItemId: a.work_item_id ?? undefined });

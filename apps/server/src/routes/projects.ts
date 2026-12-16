@@ -161,6 +161,10 @@ export function projectRoutes(app: FastifyInstance) {
     const { user } = await requireProject(req, id, 'admin');
     const body = roleFields.partial().extend({ position: z.number().int().optional() }).parse(req.body);
     if (body.rules) assertRules({ ...EMPTY_RULES, ...body.rules });
+    const [prev] = await sql`select rules from project_roles where project_id = ${id} and key = ${role}`;
+    const keptBefore: string[] = (prev?.rules?.context ?? []).map((c: { path: string }) => c.path);
+    const keptAfter = body.rules ? body.rules.context.map((c) => c.path) : keptBefore;
+    const keeperChange = [...keptAfter.filter((p) => !keptBefore.includes(p)).map((p) => `now keeps ${p}`), ...keptBefore.filter((p) => !keptAfter.includes(p)).map((p) => `no longer keeps ${p}`)];
     const [r] = await sql`
       update project_roles set label = coalesce(${body.label ?? null}, label), name = coalesce(${body.name ?? null}, name),
         description = coalesce(${body.description ?? null}, description), color = coalesce(${body.color ?? null}, color),
@@ -174,7 +178,7 @@ export function projectRoutes(app: FastifyInstance) {
       for (const { id: wid } of await sql`select id from work_items where project_id = ${id} and status = 'active' and flow_key <> 'none'`) await recompute(wid);
     }
     if (!r) throw httpError(404, `No role ${role}`);
-    await logActivity({ projectId: id, userId: user.id, action: 'role.updated', summary: `updated the ${r.name} role (${role})${body.rules ? ', including its flow rules' : ''}` });
+    await logActivity({ projectId: id, userId: user.id, action: 'role.updated', summary: `updated the ${r.name} role (${role})${body.rules ? ', including its flow rules' : ''}${keeperChange.length ? `; ${keeperChange.join(', ')}` : ''}` });
     publish({ projectId: id, type: 'project.updated' });
     return r;
   });
@@ -188,6 +192,9 @@ export function projectRoutes(app: FastifyInstance) {
     const signs = (use?.flows ?? []).filter((u) => u.as === 'signer');
     if (signs.length)
       throw httpError(409, `${role} still signs ${signs.map((u) => `${u.title} in ${u.flow}`).join(', ')}. Change those flows in the Library first.`);
+    // Removing a keeper could leave a context doc nobody may change, or open it to everyone: change its keepers first.
+    const keeps = await sql`select path from context_docs where project_id = ${id} and ${role} = any(editors)`;
+    if (keeps.length) throw httpError(409, `${role} still keeps ${keeps.map((k) => k.path).join(', ')}. Change the keepers under Settings → Context docs first.`);
     const [r] = await sql`delete from project_roles where project_id = ${id} and key = ${role} returning name`;
     if (!r) throw httpError(404, `No role ${role}`);
     await sql`update project_members set roles = array_remove(roles, ${role}) where project_id = ${id}`;
