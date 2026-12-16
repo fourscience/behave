@@ -85,5 +85,22 @@ describe('releases', () => {
     const list = (await call('GET', '/api/projects/REL/releases')).body;
     expect(list.find((r: { version: string }) => r.version === '1.1.0')).toMatchObject({ status: 'released', shipped: 2, planned: 3, found: 1, open_bugs: 1 });
     expect(list.find((r: { version: string }) => r.version === '1.0.0').found).toBe(1);
+    // Shipped in comes only from shipping.
+    expect((await call('PATCH', `/api/work-items/${late}`, { shipped_in: '1.1.0' })).status).toBe(400);
+  });
+
+  it('two ships at once stamp it once; deleting a planned release takes its draft notes along', async () => {
+    await call('POST', '/api/projects/REL/releases', { version: '1.2.0' });
+    // The claim is the guard: a ship that read "planned" but comes second still gets a 409.
+    const { claimShip } = await import('../src/releases.ts');
+    const [{ id: rid }] = await sql`select r.id from releases r join projects p on p.id = r.project_id where p.key = 'REL' and r.version = '1.2.0'`;
+    const [{ id: uid }] = await sql`select id from users limit 1`;
+    await claimShip(sql, rid, '1.2.0', uid);
+    await expect(claimShip(sql, rid, '1.2.0', uid)).rejects.toThrow(/already shipped/);
+    await call('POST', '/api/projects/REL/releases', { version: '1.3.0' });
+    expect((await call('POST', '/api/projects/REL/releases/1.3.0/notes', {})).status).toBe(200);
+    expect((await call('DELETE', '/api/projects/REL/releases/1.3.0')).status).toBe(200);
+    await call('POST', '/api/projects/REL/releases', { version: '1.3.0' });
+    expect((await call('GET', '/api/projects/REL/releases/1.3.0')).body.notes).toBeNull();
   });
 });

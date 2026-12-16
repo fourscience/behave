@@ -4,7 +4,7 @@ import { sql } from '../db.ts';
 import { httpError, projectIdFromKey, requireProject } from '../auth.ts';
 import { logActivity } from '../activity.ts';
 import { publish } from '../hub.ts';
-import { getRelease, listReleases, releaseDetail, shipRelease, VERSION, writeDraftNotes } from '../releases.ts';
+import { getRelease, listReleases, releaseDetail, shipRelease, VERSION, writeDraftNotes, notesPath } from '../releases.ts';
 
 export function releaseRoutes(app: FastifyInstance) {
   const pid = async (key: string) => projectIdFromKey(key);
@@ -58,6 +58,8 @@ export function releaseRoutes(app: FastifyInstance) {
     const r = await getRelease(id, version);
     if (r.status === 'released') throw httpError(409, 'A shipped release is history: it cannot be deleted');
     await sql`delete from releases where id = ${r.id}`;
+    // Its draft notes go with it, so planning the same version again starts clean.
+    await sql`delete from artifacts where project_id = ${id} and work_item_id is null and path = ${notesPath(version)}`;
     await logActivity({ projectId: id, userId: user.id, action: 'release.deleted', summary: `deleted planned release ${version}` });
     publish({ projectId: id, type: 'project.updated' });
     return { ok: true };

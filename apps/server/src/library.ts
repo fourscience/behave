@@ -74,6 +74,8 @@ export async function seedBuiltins() {
         do update set description = excluded.description, content = excluded.content, meta = excluded.meta, updated_at = now()`;
     }
   });
+  const { backfillBuiltinRoles } = await import('./roles.ts');
+  await backfillBuiltinRoles();
   return items.length;
 }
 

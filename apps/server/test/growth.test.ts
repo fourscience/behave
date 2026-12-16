@@ -50,6 +50,34 @@ describe('ideas grow', () => {
     expect((await call('POST', `/api/work-items/${lite.body.id}/steps/ticket`, { status: 'done' })).status).toBe(200);
   });
 
+  it('finishing sunrise work does not carry an idea past shape; committing releases it', async () => {
+    const idea = await call('POST', '/api/projects/GRO/work-items', { title: 'Held idea', maturity: 'idea' });
+    expect((await call('POST', `/api/work-items/${idea.body.id}/steps/why`, { status: 'done' })).status).toBe(200);
+    let w = (await call('GET', `/api/work-items/${idea.body.id}`)).body;
+    expect(w.stage).toBe('discover');
+    expect(w.steps.find((s: { step_id: string }) => s.step_id === 'ticket').status).toBe('todo');
+    await call('POST', `/api/work-items/${idea.body.id}/grow`, { to: 'committed' });
+    w = (await call('GET', `/api/work-items/${idea.body.id}`)).body;
+    expect(w.stage).toBe('plan');
+    expect(w.steps.find((s: { step_id: string }) => s.step_id === 'ticket').status).toBe('active');
+    // A flow that starts past shape can't hold an idea at all.
+    const r = await call('POST', '/api/projects/GRO/work-items', { title: 'Risky idea', flow_key: 'flow-risky-release', maturity: 'idea' });
+    expect(r.status).toBe(400);
+    expect(r.body.error).toMatch(/starts past shape/);
+  });
+
+  it('an idea that rolls up stays at shape and open, even when its proofs are done', async () => {
+    const idea = await call('POST', '/api/projects/GRO/work-items', { title: 'Rolled idea', level: 'arc', flow_key: 'none', maturity: 'idea' });
+    const proof = await call('POST', `/api/work-items/${idea.body.id}/proofs`, { title: 'quick check' });
+    await sql`update work_item_steps set status = 'done' where work_item_id = ${proof.body.id}`;
+    await sql`update gates set status = 'approved' where work_item_id = ${proof.body.id}`;
+    const { recompute } = await import('../src/workitems.ts');
+    await recompute(proof.body.id);
+    expect((await call('GET', `/api/work-items/${proof.body.id}`)).body.status).toBe('done');
+    const w = (await call('GET', `/api/work-items/${idea.body.id}`)).body;
+    expect(w).toMatchObject({ stage: 'shape', status: 'active' });
+  });
+
   it('a proof of concept is a spike under the idea, and makes the idea a proof', async () => {
     const p = await call('POST', `/api/work-items/${horizon}/proofs`, { title: 'Can a board hold 500 cards?' });
     expect(p.status).toBe(200);

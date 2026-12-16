@@ -40,6 +40,7 @@ export async function grow(w: WorkItem, to: Maturity, userId: string) {
   }
   await sql`update work_items set maturity = ${to}, updated_at = now() where id = ${w.id}`;
   await logActivity({ projectId: w.project_id, workItemId: w.id, userId, action: 'work_item.grown', summary: `${w.level} #${w.number} ${w.title} grew from ${w.maturity} to ${to}` });
+  if (to === 'committed') await recompute(w.id); // the held steps past shape can start now
   publish({ projectId: w.project_id, type: 'work_item.updated', id: w.id });
   return { maturity: to };
 }

@@ -1,5 +1,5 @@
 // The harness API: the REST twin of the MCP tools (src/harness.ts does the work for both), for teams where MCP
-// is not allowed and for the `helion` CLI. Auth: a personal API token, Authorization: Bearer hln_…
+// is not allowed and for the `helion` CLI. Auth: a personal API token, Authorization: Bearer hln_… (a browser session works too).
 // Text endpoints answer markdown; the rest JSON.
 //   GET  /api/v1/projects                                   GET  /api/v1/projects/:key/items?stage=&level=
 //   GET  /api/v1/items/:ref              (markdown)          GET  /api/v1/items/:ref/task?step=   (markdown)
@@ -42,7 +42,7 @@ export function harnessRoutes(app: FastifyInstance) {
     const { note } = z.object({ note: z.string().optional() }).parse(req.body ?? {});
     return h.completeStep(requireUser(req), p.ref, p.step, 'API', note);
   });
-  app.get('/api/v1/releases/:ref', async (req) => h.releaseText(requireUser(req), decodeURIComponent((req.params as { ref: string }).ref)));
+  app.get('/api/v1/releases/:ref', async (req) => h.releaseText(requireUser(req), (req.params as { ref: string }).ref));
   app.get('/api/v1/projects/:key/skills/:name', async (req, reply) => {
     const p = req.params as { key: string; name: string };
     return md(reply, await h.getSkill(requireUser(req), p.key, p.name));

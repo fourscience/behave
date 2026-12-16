@@ -159,7 +159,8 @@ A work item has a **maturity**. Horizons and arcs usually start as an **idea**: 
 shaped (sunrise), but nothing past `shape` runs until the item is **committed**. **Proof of concept**
 adds a child running `flow-spike` (a timeboxed experiment) and marks the idea as a **proof**. Approving the
 bet gate (G1, or `decide` in a spike) commits the item; an item whose flow has no bet gate can be committed
-by hand. **Cut** drops an item and its open children with a reason that stays visible (Map → *Show cut*);
+by hand. Finishing sunrise steps doesn't carry an idea further: it waits at its last sunrise stage until it is
+committed. A flow that starts past shape (`flow-risky-release`) can't hold an idea. **Cut** drops an item and its open children with a reason that stays visible (Map → *Show cut*);
 **Revive** brings the item itself back. Maturity only grows: a committed item is cut, not demoted.
 
 ### Releases: versions, notes, found in / fixed in / shipped in
@@ -286,9 +287,10 @@ tab per place: your machine, a sandbox or container, a CI or cloud job, an MCP c
 MCP is one way in; companies that deny MCP use the same functions over plain HTTPS:
 
 - **REST** under `/api/v1` with `Authorization: Bearer hln_…` (a token from your profile): `projects`,
-  `items?project=HEL`, `items/HEL-12` (markdown), `items/HEL-12/task?step=build`,
-  `PUT items/HEL-12/artifacts/build.md`, `items/HEL-12/messages`, `items/HEL-12/steps/build/complete`,
-  `releases/HEL@1.4.0`, `skills/<name>`, `sources`, `read`, `search`.
+  `projects/HEL/items`, `items/HEL-12` (markdown), `items/HEL-12/task?step=build`,
+  `PUT items/HEL-12/artifacts/build.md`, `POST items/HEL-12/messages`, `POST items/HEL-12/steps/build/complete`,
+  `releases/HEL@1.4.0`, `projects/HEL/skills/<name>`, `projects/HEL/sources` (plus `sources/<name>?ref=` and
+  `sources/<name>/search?q=`).
 - **CLI**: `curl $HELION/cli.mjs -o ~/.local/bin/helion.mjs` (Node 20+, no dependencies), then
   `helion login --url … --token hln_…`, or set `HELION_URL` and `HELION_TOKEN` in CI.
   `helion session HEL-12 --harness claude` writes the task to a file, runs Claude Code (or `codex`,
@@ -298,7 +300,8 @@ MCP is one way in; companies that deny MCP use the same functions over plain HTT
 - **Sandbox**: the same command inside `docker run … node:22` with the repository mounted.
   **Settings → Runners** also gives a sandboxed self-hosted runner command.
 
-Gates and reviews are never completed this way: people sign gates in Helion and the goldfish reviews.
+Gates and reviews are never completed this way: people sign gates in Helion and the goldfish reviews. A session also
+never jumps a gate: a step after a gate that isn't approved yet (G1 or G2 before a build, say) is refused.
 
 **Repositories created by Helion.** Under **Sources**, connect a GitHub account (a token with repo and workflow scope; it also becomes each new repository's push token, so runners see it: for anything beyond a demo, edit the source afterwards to a fine-grained token for that one repository),
 **Propose repositories** (the elephant reads the project description; the mock proposes one), edit the list and

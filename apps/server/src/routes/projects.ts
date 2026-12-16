@@ -106,6 +106,11 @@ export function projectRoutes(app: FastifyInstance) {
       values (${id}, ${body.key}, ${body.label}, ${body.name}, ${description}, ${color}, ${card}, ${sql.json(rules as never)}, ${next})
       returning key, label, name, description, color, card, rules, position`;
     await logActivity({ projectId: id, userId: user.id, action: 'role.created', summary: `added the ${body.name} role (${body.key})` });
+    // A role that comes with rules changes the effective flows, so open work picks it up now.
+    if (Object.values(rules).some((v) => Array.isArray(v) && v.length)) {
+      const { recompute } = await import('../workitems.ts');
+      for (const { id: wid } of await sql`select id from work_items where project_id = ${id} and status = 'active' and flow_key <> 'none'`) await recompute(wid);
+    }
     publish({ projectId: id, type: 'project.updated' });
     return r;
   });

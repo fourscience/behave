@@ -77,6 +77,15 @@ describe('REST harness API (the MCP tools without MCP)', () => {
     expect((await api('GET', '/api/v1/items/CLI-1/task?step=g3')).statusCode).toBe(400);
   });
 
+  it('never jumps a gate: a step after an open gate is refused', async () => {
+    await call('d', 'POST', '/api/projects/CLI/work-items', { title: 'Bigger feature', flow_key: 'flow-feature' });
+    expect((await api('GET', '/api/v1/items/CLI-2/task?step=build')).json().error).toMatch(/Waiting on G1 Bet/);
+    expect((await api('POST', '/api/v1/items/CLI-2/steps/build/complete', {})).statusCode).toBe(409);
+    expect((await api('GET', '/api/v1/items/CLI-2/task?step=review-brief')).statusCode).toBe(400);
+    // With no step named, the task is the one that is actually next, not the build behind G1.
+    expect((await api('GET', '/api/v1/items/CLI-2/task')).body).toMatch(/^# Task: CLI-2 Bigger feature — step "Frame the problem"/);
+  });
+
   it('writes, posts and completes like the MCP tools; gates, reviews and viewers are refused', async () => {
     const w = await api('PUT', '/api/v1/items/CLI-1/artifacts/notes/plan.md', { content: '# Plan' });
     expect(w.json()).toEqual({ path: 'notes/plan.md', version: 1 });

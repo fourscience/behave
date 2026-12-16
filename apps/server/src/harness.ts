@@ -107,6 +107,15 @@ export async function postMessage(user: User, ref: string, body: string) {
   return { id: m.id as string };
 }
 
+/** A harness works only on steps whose earlier required gates are approved: it never jumps a gate. */
+async function assertGatesBefore(w: { id: string }, flow: { steps: { id: string; kind: string; title: string; optional?: boolean }[] }, stepId: string) {
+  const idx = flow.steps.findIndex((s) => s.id === stepId);
+  const gates = await sql<{ step_id: string; status: string }[]>`select step_id, status from gates where work_item_id = ${w.id}`;
+  const approved = new Set(gates.filter((g) => g.status === 'approved').map((g) => g.step_id));
+  const open = flow.steps.slice(0, idx).filter((s) => s.kind === 'gate' && !s.optional && !approved.has(s.id));
+  if (open.length) throw httpError(409, `Waiting on ${open.map((s) => s.title).join(', ')}: a person approves it in Helion before this step`);
+}
+
 export async function completeStep(user: User, ref: string, step: string, via: Via, note?: string) {
   const { w, canEdit } = await itemByRef(user, ref);
   if (!canEdit) throw httpError(403, 'You have view access only');
@@ -115,6 +124,7 @@ export async function completeStep(user: User, ref: string, step: string, via: V
   if (!s) throw httpError(404, `Unknown step ${step}`);
   if (s.kind === 'gate') throw httpError(403, `${s.title} is a human gate. Agents cannot decide it.`);
   if (s.kind === 'review') throw httpError(403, 'Reviews must come from a fresh goldfish run in Helion, not from the author.');
+  await assertGatesBefore(w, flow, s.id);
   const { setStepStatus } = await import('./workitems.ts');
   await setStepStatus(w, s, 'done', user.id, note ?? `via ${via}`);
   return { step: s.id, title: s.title };
@@ -145,9 +155,13 @@ export async function taskText(user: User, ref: string, stepId?: string) {
   const { w, key } = await itemByRef(user, ref);
   const flow = await getFlow(w.project_id, w.flow_key);
   const statuses = await stepStatuses(w.id);
-  const step = stepId ? flow.steps.find((s) => s.id === stepId) : flow.steps.find((s) => s.kind === 'build' && !['done', 'skipped'].includes(statuses.get(s.id) ?? 'todo')) ?? flow.steps.find((s) => statuses.get(s.id) === 'active');
+  // No step named: the open build step once its gates are approved, else whatever is active now.
+  const build = flow.steps.find((s) => s.kind === 'build' && !['done', 'skipped'].includes(statuses.get(s.id) ?? 'todo'));
+  const buildReady = build ? await assertGatesBefore(w, flow, build.id).then(() => true, () => false) : false;
+  const step = stepId ? flow.steps.find((s) => s.id === stepId) : (buildReady ? build : undefined) ?? flow.steps.find((s) => statuses.get(s.id) === 'active');
   if (stepId && !step) throw httpError(404, `Unknown step ${stepId}`);
   if (step && (step.kind === 'gate' || step.kind === 'review')) throw httpError(400, `${step.title} is for humans and the goldfish, not a harness session`);
+  if (step) await assertGatesBefore(w, flow, step.id);
   const skill = step?.skill ?? 'tdd-cycle';
   const s = await getLibraryItem(w.project_id, 'skill', skill);
   const artifact = step?.artifact && !step.artifact.startsWith('/') ? step.artifact : 'build.md';

@@ -1,7 +1,8 @@
 // Releases (versions). A release has a version, notes (the project doc releases/<version>.md) and the work in it:
 // found in (bugs seen in that version), fixed in (planned to go out in it) and shipped in (went out with it).
-// Shipping a release stamps "shipped in" on every done or merged item planned for it; the rest stay behind, listed.
+// Shipping a release stamps "shipped in" on every item planned for it that is done or has reached the release stage; the rest stay behind, listed.
 // A release is referred to as KEY@version, e.g. HEL@1.4.0.
+import type postgres from 'postgres';
 import { sql } from './db.ts';
 import { httpError } from './auth.ts';
 import { logActivity } from './activity.ts';
@@ -99,6 +100,12 @@ export async function writeDraftNotes(projectId: string, version: string, userId
 }
 
 /** Ship: stamp "shipped in" on the work that made it, and say what was left behind. */
+/** Marks a planned release released in one statement: whoever runs it second gets a 409, even mid-race. */
+export async function claimShip(tx: postgres.TransactionSql | typeof sql, releaseId: string, version: string, userId: string) {
+  const [claimed] = await tx`update releases set status = 'released', released_at = now(), released_by = ${userId} where id = ${releaseId} and status = 'planned' returning id`;
+  if (!claimed) throw httpError(409, `${version} has already shipped`);
+}
+
 export async function shipRelease(projectId: string, version: string, userId: string) {
   const r = await getRelease(projectId, version);
   if (r.status === 'released') throw httpError(409, `${version} has already shipped`);
@@ -106,8 +113,11 @@ export async function shipRelease(projectId: string, version: string, userId: st
     select id, number, title, status, stage from work_items where fixed_in = ${r.id} and status <> 'dropped'`;
   const made = planned.filter(shippable);
   const left = planned.filter((w) => !shippable(w));
-  await sql`update releases set status = 'released', released_at = now(), released_by = ${userId} where id = ${r.id}`;
-  if (made.length) await sql`update work_items set shipped_in = ${r.id}, updated_at = now() where id = any(${made.map((w) => w.id)})`;
+  // One statement claims the ship, so two people pressing Ship at once can't both stamp it.
+  await sql.begin(async (tx) => {
+    await claimShip(tx, r.id, version, userId);
+    if (made.length) await tx`update work_items set shipped_in = ${r.id}, updated_at = now() where id = any(${made.map((w) => w.id)})`;
+  });
   await logActivity({ projectId, userId, action: 'release.shipped', summary: `shipped ${version} with ${made.length} item(s)${left.length ? `; ${left.length} planned item(s) not ready stay planned for ${version}` : ''}` });
   publish({ projectId, type: 'project.updated' });
   for (const w of made) publish({ projectId, type: 'work_item.updated', id: w.id });

@@ -119,6 +119,9 @@ describe('role rules shape the flows', () => {
     expect(add.body.card).toMatch(/# Architect/);
     expect(add.body.description).not.toBe('');
     expect(add.body.color).not.toBe('stone');
+    // Adding it is enough: open work gets its step right away, before any rule is edited.
+    const now = await call('a', 'GET', `/api/work-items/${early.body.id}`);
+    expect(now.body.steps.find((s: { step_id: string }) => s.step_id === 'architect-architecture').status).toBe('todo');
     const lead = await call('a', 'POST', '/api/projects/ROL/roles', { key: 'lead', label: 'Lead', name: 'Lead dev' });
     expect((await call('a', 'PATCH', '/api/projects/ROL/roles/lead', { rules: { signs: ['G2'] } })).status).toBe(200);
     expect(lead.status).toBe(200);
@@ -139,6 +142,19 @@ describe('role rules shape the flows', () => {
     expect(usage.lead.ruled.some((u: { step: string; as: string }) => u.step === 'g2' && u.as === 'signer')).toBe(true);
     // Its own rules never block removing it.
     expect((await call('a', 'DELETE', '/api/projects/ROL/roles/lead')).status).toBe(200);
+  });
+
+  it('a built-in role added before cards had rules gets them at startup; saved rules are left alone', async () => {
+    const [{ id }] = await sql`select id from projects where key = 'ROL'`;
+    await sql`insert into project_roles (project_id, key, label, name, position) values (${id}, 'sec', 'Sec', 'Security', 99)`;
+    await sql`update project_roles set rules = ${sql.json({ ...EMPTY_RULES } as never)} where project_id = ${id} and key = 'architect'`;
+    const { backfillBuiltinRoles } = await import('../src/roles.ts');
+    await backfillBuiltinRoles();
+    const [sec] = await sql`select rules, card from project_roles where project_id = ${id} and key = 'sec'`;
+    expect(sec.rules).toEqual({ ...EMPTY_RULES, ...builtinRoles().find((b) => b.key === 'sec')!.rules });
+    expect(sec.card).toMatch(/Security/);
+    const [arch] = await sql`select rules from project_roles where project_id = ${id} and key = 'architect'`;
+    expect(arch.rules.produces).toEqual([]);
   });
 
   it('refuses rules that could never apply', async () => {

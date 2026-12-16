@@ -68,6 +68,8 @@ export async function createWorkItem(input: {
   // Sparks never run a flow; horizons and arcs may roll up instead; rays and slices always run one.
   const flowKey = !hasFlow(level) ? 'none' : input.flowKey === 'none' && (level === 'ray' || level === 'slice') ? 'flow-lite' : input.flowKey || levelDef(level).defaultFlow;
   const flow = await getFlow(input.projectId, flowKey);
+  if (level !== 'spark' && (input.maturity ?? 'committed') !== 'committed' && STAGES.indexOf(flow.steps[0]?.stage ?? 'discover') > STAGES.indexOf('shape'))
+    throw httpError(400, `The ${flow.name} flow starts past shape, so it can't hold an idea: start it as committed, or use a flow that starts in sunrise`);
   const w = await sql.begin(async (tx) => {
     await tx`select pg_advisory_xact_lock(hashtext(${input.projectId}))`;
     const [{ n }] = await tx`select coalesce(max(number), 0)::int + 1 as n from work_items where project_id = ${input.projectId}`;
@@ -126,6 +128,8 @@ async function ensureSteps(w: WorkItem, flow: FlowDef) {
  * Bottom-up rollup for items without a flow. Horizons and arcs are as far along as their least
  * advanced open child, and done when every child is. A spark is a checkbox: build until ticked.
  */
+const SHAPE_INDEX = STAGES.indexOf('shape');
+
 async function rollup(w: WorkItem) {
   let stage = w.stage;
   let status = w.status;
@@ -136,6 +140,11 @@ async function rollup(w: WorkItem) {
     const open = kids.filter((k) => k.status !== 'done');
     if (w.status !== 'dropped') status = kids.length && !open.length ? 'done' : 'active';
     stage = !kids.length ? 'discover' : open.length ? STAGES[Math.min(...open.map((k) => STAGES.indexOf(k.stage as never)))] : 'done';
+    // An idea that rolls up waits at shape however far its proofs got, and isn't done until it's committed.
+    if (w.maturity !== 'committed' && STAGES.indexOf(stage as never) > SHAPE_INDEX) {
+      stage = 'shape';
+      if (w.status !== 'dropped') status = 'active';
+    }
   }
   if (stage !== w.stage || status !== w.status) {
     await sql`update work_items set stage = ${stage}, status = ${status}, updated_at = now() where id = ${w.id}`;
@@ -172,6 +181,12 @@ export async function reparent(w: WorkItem, parentId: string | null, userId: str
   if (parentId) await recompute(parentId);
 }
 
+/** Where an uncommitted item waits: the last sunrise stage its flow has (its current stage if the flow has none). */
+function heldStage(flow: FlowDef, current: string) {
+  const early = flow.steps.map((s) => s.stage).filter((st) => STAGES.indexOf(st) <= SHAPE_INDEX);
+  return early.length ? early.reduce((a, b) => (STAGES.indexOf(b) > STAGES.indexOf(a) ? b : a)) : current;
+}
+
 /** Derive the stage from step progress; finish parents when all slices are done. */
 export async function recompute(workItemId: string) {
   const w = await getWorkItem(workItemId);
@@ -179,20 +194,23 @@ export async function recompute(workItemId: string) {
   const flow = await getFlow(w.project_id, w.flow_key);
   await ensureSteps(w, flow);
   const statuses = await stepStatuses(w.id);
+  const held = w.maturity !== 'committed';
   for (const step of flow.steps) {
-    if (step.kind !== 'build' || statuses.get(step.id) === 'done') continue;
+    if (held || step.kind !== 'build' || statuses.get(step.id) === 'done') continue;
     const kids = await sql`select status from work_items where parent_id = ${w.id} and status <> 'dropped' and level <> 'spark'`;
     if (kids.length && kids.every((k) => k.status === 'done')) {
       await sql`update work_item_steps set status = 'done', note = 'everything under it is done', updated_at = now() where work_item_id = ${w.id} and step_id = ${step.id}`;
       statuses.set(step.id, 'done');
     }
   }
-  const stage = stageOfSteps(flow, statuses);
+  // An idea or proof waits in sunrise: its stage stops at shape and nothing past it becomes active.
+  const derived = stageOfSteps(flow, statuses);
+  const stage = held && STAGES.indexOf(derived as never) > SHAPE_INDEX ? heldStage(flow, w.stage) : derived;
   const allDone = flow.steps.every((s) => s.optional || ['done', 'skipped'].includes(statuses.get(s.id) ?? 'todo'));
   const status = w.status === 'dropped' ? 'dropped' : allDone ? 'done' : 'active';
   // Mark the first open required step as active so everyone sees "what's next".
   const next = flow.steps.find((s) => !s.optional && !['done', 'skipped'].includes(statuses.get(s.id) ?? 'todo'));
-  if (next && statuses.get(next.id) === 'todo') await sql`update work_item_steps set status = 'active' where work_item_id = ${w.id} and step_id = ${next.id}`;
+  if (next && statuses.get(next.id) === 'todo' && !(held && STAGES.indexOf(next.stage) > SHAPE_INDEX)) await sql`update work_item_steps set status = 'active' where work_item_id = ${w.id} and step_id = ${next.id}`;
   if (stage !== w.stage || status !== w.status) {
     await sql`update work_items set stage = ${stage}, status = ${status}, updated_at = now() where id = ${w.id}`;
     if (status === 'done' && w.status !== 'done') await logActivity({ projectId: w.project_id, workItemId: w.id, action: 'work_item.done', summary: `#${w.number} ${w.title} is done` });

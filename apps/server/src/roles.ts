@@ -74,6 +74,19 @@ export async function listRoles(projectId: string): Promise<ProjectRole[]> {
   return rows.map((r) => ({ ...r, rules: { ...EMPTY_RULES, ...r.rules } }));
 }
 
+/**
+ * Roles a project added before role cards carried rules (rules still '{}', the column default) get the rules,
+ * and if empty the card, of the built-in with the same key. Saved rules are a full object, so they are never touched.
+ */
+export async function backfillBuiltinRoles() {
+  for (const b of builtinRoles()) {
+    await sql`
+      update project_roles set rules = ${sql.json({ ...EMPTY_RULES, ...b.rules } as never)},
+        card = case when card = '' then ${b.card} else card end
+      where key = ${b.key} and rules = '{}'::jsonb`;
+  }
+}
+
 export async function seedRoles(projectId: string, roles: RoleDef[] = presetRoles()) {
   for (const [i, r] of roles.entries())
     await sql`

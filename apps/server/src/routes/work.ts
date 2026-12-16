@@ -106,12 +106,11 @@ export function workRoutes(app: FastifyInstance) {
       // Releases by version ("1.4.0"); null clears.
       found_in: z.string().nullable().optional(),
       fixed_in: z.string().nullable().optional(),
-      shipped_in: z.string().nullable().optional(),
+      shipped_in: z.never({ message: 'Shipped in is stamped when the release ships; set Fixed in instead' }).optional(),
     }).parse(req.body);
     if (body.areas) await assertAreas(w.project_id, body.areas);
     const found = await releaseId(w.project_id, body.found_in);
     const fixed = await releaseId(w.project_id, body.fixed_in);
-    const shipped = await releaseId(w.project_id, body.shipped_in);
     if (body.status === 'done' && w.level !== 'spark') throw httpError(400, 'Only sparks are ticked done; everything else finishes through its flow or its children');
     if (body.parent_id !== undefined) await reparent(w, body.parent_id, user.id);
     await sql`
@@ -119,8 +118,7 @@ export function workRoutes(app: FastifyInstance) {
         assignee_id = ${body.assignee_id === undefined ? sql`assignee_id` : body.assignee_id},
         tier = coalesce(${body.tier ?? null}, tier), status = coalesce(${body.status ?? null}, status),
         position = coalesce(${body.position ?? null}, position), areas = coalesce(${body.areas ?? null}, areas),
-        found_in = ${found === undefined ? sql`found_in` : found}, fixed_in = ${fixed === undefined ? sql`fixed_in` : fixed},
-        shipped_in = ${shipped === undefined ? sql`shipped_in` : shipped}, updated_at = now()
+        found_in = ${found === undefined ? sql`found_in` : found}, fixed_in = ${fixed === undefined ? sql`fixed_in` : fixed}, updated_at = now()
       where id = ${w.id}`;
     if (body.status) await recompute(w.id);
     const changed = Object.keys(body).filter((k) => k !== 'position' && k !== 'parent_id');
