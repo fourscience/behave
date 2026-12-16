@@ -15,6 +15,8 @@ import type { FlowStep, Gate, Role, Run, WorkItem } from '../lib/types.ts';
 import { Avatar, Drawer, Empty, ErrorText, Markdown, Modal, PHASE_STYLE, RoleChip, Spinner, StageBadge, Tabs, timeAgo, VerdictBadge, roleDef, useRoleDefs } from '../components/ui.tsx';
 import { DocEditor } from '../components/DocEditor.tsx';
 import { IterateButton } from '../components/Iterate.tsx';
+import { CutBanner, GrowthControls } from '../components/Growth.tsx';
+import { ReleaseFields } from './Releases.tsx';
 import { LevelChip } from '../components/Level.tsx';
 import { ChildrenList, Overview } from '../components/Children.tsx';
 import { childLevel, LEVEL_ORDER, LEVEL_STYLE, PLAN_DOC } from '../lib/hierarchy.ts';
@@ -197,9 +199,10 @@ function Header({ w, canEdit, presence }: { w: WorkItem; canEdit: boolean; prese
         </select>
         {w.status === 'done' && <span className="chip bg-emerald-100 text-emerald-800">done</span>}
         {canEdit && w.status === 'active' && ['verify', 'release', 'learn'].includes(w.stage) && w.flow.steps.some((s) => s.stage === 'build') && <IterateButton workItemId={w.id} title={`${key}-${w.number}`} />}
-        {w.status === 'dropped' ? <button className="btn text-xs" onClick={() => patch.mutate({ status: 'active' })}>Restore</button>
-          : canEdit && <button className="btn btn-ghost text-xs text-stone-500" onClick={() => confirm('Drop this work item? Dropping is a valid outcome.') && patch.mutate({ status: 'dropped' })}>Drop</button>}
+        <GrowthControls w={w} canEdit={canEdit} />
+        {w.level !== 'spark' && <ReleaseFields w={w} canEdit={canEdit} />}
       </div>
+      <CutBanner w={w} />
       {w.tier === 'risky' && w.flow.key !== 'flow-risky-release' && <p className="mt-1 flex items-center gap-1 text-xs text-rose-700"><AlertTriangle size={12} />Tier risky: release it through a Risky release work item (staged rollout, peer approver).</p>}
     </div>
   );
@@ -357,36 +360,87 @@ export function RunCard({ run, open: initiallyOpen }: { run: Run; open?: boolean
   );
 }
 
+type Where = 'cli' | 'sandbox' | 'ci' | 'mcp' | 'runner';
+const WHERE: { id: Where; label: string }[] = [
+  { id: 'cli', label: 'Your machine (CLI)' },
+  { id: 'sandbox', label: 'Sandbox / container' },
+  { id: 'ci', label: 'CI or cloud job' },
+  { id: 'mcp', label: 'MCP client' },
+  { id: 'runner', label: 'Helion runner' },
+];
+
+/**
+ * Hand a slice to a harness anywhere: your machine, a sandbox, a CI or cloud job (the helion CLI over the REST API,
+ * no MCP needed), any MCP client, or a runner Helion dispatches to (this host, self-hosted, GitHub Actions, webhook).
+ */
 function HarnessHandoff({ w, step, collapsed }: { w: WorkItem; step: FlowStep; collapsed?: boolean }) {
   const key = useProjectKey();
-  const [h, setH] = useState<'claude' | 'copilot' | 'any'>('claude');
+  const [where, setWhere] = useState<Where>('cli');
+  const [h, setH] = useState<'claude' | 'codex' | 'copilot'>('claude');
   const [open, setOpen] = useState(!collapsed);
   const ref = `${key}-${w.number}`;
+  const url = location.origin;
+  const getCli = `curl -fsSL ${url}/cli.mjs -o ~/.local/bin/helion.mjs && alias helion="node ~/.local/bin/helion.mjs"`;
+  const harnessLogin = { claude: 'ANTHROPIC_API_KEY (or CLAUDE_CODE_OAUTH_TOKEN)', codex: 'OPENAI_API_KEY', copilot: 'COPILOT_GITHUB_TOKEN' }[h];
+  const harnessPkg = { claude: '@anthropic-ai/claude-code', codex: '@openai/codex', copilot: '@github/copilot' }[h];
+  const harnessEnv = { claude: '-e ANTHROPIC_API_KEY -e CLAUDE_CODE_OAUTH_TOKEN', codex: '-e OPENAI_API_KEY', copilot: '-e COPILOT_GITHUB_TOKEN' }[h];
   const prompt = `Work on ${ref} in Helion (MCP server "helion").
-1. Call get_work_item ${ref} and get_skill ${key} ${step.skill ?? 'tdd-cycle'}. Read the ticket, examples and glossary${w.iteration > 1 ? `, and iterations.md: this is iteration ${w.iteration}, fix what it says first` : ''}.
+1. Call get_task ${ref}${step.id !== 'build' ? ` (step ${step.id})` : ''}: it holds the skill, the rules, the ticket, examples and glossary${w.iteration > 1 ? `, and iterations.md: this is iteration ${w.iteration}, fix what it says first` : ''}.
 2. Follow the skill: do-less first, then ${step.skill ?? 'tdd-cycle'} - one failing test at a time, never delete or weaken a test.
 3. Open a pull request whose title starts with "${ref}:".
 4. write_artifact ${ref} ${step.artifact ?? 'build.md'}: what changed, which examples are covered, what you skipped, open risks.
 5. complete_step ${ref} ${step.id}. Do not review your own work: the goldfish and a human do that in Helion.`;
   const push = useMutation({ mutationFn: () => api(`/api/work-items/${w.id}/push`, { body: { kind: 'github' } }), onSuccess: () => queryClient.invalidateQueries({ queryKey: ['item', w.id] }) });
-  if (!open) return <button className="text-left text-sm text-stone-500 underline" onClick={() => setOpen(true)}>Or hand this slice to a harness yourself (Claude Code, Copilot, any MCP client)…</button>;
+  if (!open) return <button className="text-left text-sm text-stone-500 underline" onClick={() => setOpen(true)}>Or run the session yourself: your machine, a sandbox, CI, or any MCP client…</button>;
   return (
     <div className="card space-y-3 p-4">
-      <div className="flex items-center gap-2 font-medium"><Hammer size={16} />Build in a harness yourself, in a fresh context</div>
-      <p className="text-sm text-stone-600">Code is written where the code lives. Hand this slice to Claude Code, Copilot or any MCP-capable agent: it pulls the ticket from Helion and writes its notes back. One slice per fresh context.</p>
-      <div className="flex gap-1">
-        {(['claude', 'copilot', 'any'] as const).map((x) => <button key={x} className={`btn ${h === x ? 'btn-primary' : ''}`} onClick={() => setH(x)}>{x === 'claude' ? 'Claude Code' : x === 'copilot' ? 'GitHub Copilot' : 'Other harness'}</button>)}
+      <div className="flex items-center gap-2 font-medium"><Hammer size={16} />Run the session where you want, in a fresh context</div>
+      <p className="text-sm text-stone-600">Code is written where the code lives. A harness pulls this slice from Helion and writes its notes back, as you, with an API token from <Link className="underline" to="/profile">your profile</Link>. MCP is one way; the <code>helion</code> CLI and the REST API need no MCP. One slice per fresh context.</p>
+      <div className="flex flex-wrap gap-1">
+        {WHERE.map((x) => <button key={x.id} className={`btn text-xs ${where === x.id ? 'btn-primary' : ''}`} onClick={() => setWhere(x.id)}>{x.label}</button>)}
       </div>
-      {h === 'claude' && <><p className="text-xs text-stone-500">In the repo (after adding the MCP server from your profile page):</p><CopyBlock text={`claude "${prompt.replace(/"/g, '\\"')}"`} /></>}
-      {h === 'copilot' && (
+      {['cli', 'sandbox', 'ci'].includes(where) && (
+        <div className="flex items-center gap-1 text-xs text-stone-500">Harness:
+          {(['claude', 'codex', 'copilot'] as const).map((x) => <button key={x} className={`rounded px-1.5 py-0.5 ${h === x ? 'bg-stone-900 text-white' : 'hover:bg-stone-100'}`} onClick={() => setH(x)}>{x === 'claude' ? 'Claude Code' : x === 'codex' ? 'Codex' : 'Copilot CLI'}</button>)}
+          <span>· or any command: <code>--harness "aider --yes --message-file {'{task_file}'}"</code></span>
+        </div>
+      )}
+      {where === 'cli' && (
         <div className="space-y-2 text-sm">
-          <p>Create a GitHub issue for this slice and assign it to Copilot, or paste the prompt into Copilot agent mode (with the Helion MCP server in .vscode/mcp.json).</p>
+          <p className="text-xs text-stone-500">Once: get the CLI (Node 20+) and sign in with your token.</p>
+          <CopyBlock text={`${getCli}\nhelion login --url ${url} --token hln_…`} />
+          <p className="text-xs text-stone-500">In your checkout of the repository: it runs {h === 'claude' ? 'Claude Code' : h} on the task, then writes {step.artifact ?? 'build.md'}, posts a note and asks to complete the step.</p>
+          <CopyBlock text={`helion session ${ref}${step.id !== 'build' ? ` --step ${step.id}` : ''} --harness ${h}`} />
+          <p className="text-xs text-stone-500">Or drive any agent by hand: <code>helion task {ref}</code> prints the whole task; <code>helion write</code>, <code>helion post</code> and <code>helion done</code> report back.</p>
+        </div>
+      )}
+      {where === 'sandbox' && (
+        <div className="space-y-2 text-sm">
+          <p className="text-xs text-stone-500">A throwaway container on your checkout: the harness can only touch this folder. Export HELION_TOKEN and {harnessLogin} first.</p>
+          <CopyBlock text={`docker run --rm -it -v "$PWD":/work -w /work \\\n  -e HELION_URL=${url} -e HELION_TOKEN ${harnessEnv} \\\n  node:22 sh -c 'npm i -g ${harnessPkg} >/dev/null && curl -fsSL ${url}/cli.mjs -o /tmp/helion.mjs && git config --global --add safe.directory /work && node /tmp/helion.mjs session ${ref}${step.id !== 'build' ? ` --step ${step.id}` : ''} --harness ${h}'`} />
+          <p className="text-xs text-stone-500">For a long-lived sandbox Helion dispatches to, register a self-hosted runner and start it inside the container instead (Settings → Runners).</p>
+        </div>
+      )}
+      {where === 'ci' && (
+        <div className="space-y-2 text-sm">
+          <p className="text-xs text-stone-500">Headless, in any CI system or cloud dev box: set HELION_URL, HELION_TOKEN and {harnessLogin} as secrets, check out the repository, then:</p>
+          <CopyBlock text={`npm i -g ${harnessPkg}\ncurl -fsSL "$HELION_URL/cli.mjs" -o helion.mjs\nnode helion.mjs session ${ref}${step.id !== 'build' ? ` --step ${step.id}` : ''} --harness ${h} --headless --yes`} />
+          <p className="text-xs text-stone-500">No Node? The REST API does the same: <code>GET /api/v1/items/{ref}/task</code>, then <code>PUT /api/v1/items/{ref}/artifacts/build.md</code> and <code>POST /api/v1/items/{ref}/steps/{step.id}/complete</code> with <code>Authorization: Bearer hln_…</code>.</p>
+        </div>
+      )}
+      {where === 'mcp' && (
+        <div className="space-y-2 text-sm">
+          <p className="text-xs text-stone-500">Add the Helion MCP server (your profile page shows how), then in the repository:</p>
+          <CopyBlock text={`claude "${prompt.replace(/"/g, '\\"')}"`} />
+          <p>Copilot: create a GitHub issue for this slice and assign it to Copilot, or paste the prompt into Copilot agent mode (with the Helion MCP server in .vscode/mcp.json).</p>
           <button className="btn" onClick={() => push.mutate()} disabled={push.isPending}><GitPullRequest size={14} />Create GitHub issue</button>
           <ErrorText error={push.error} />
           <CopyBlock text={prompt} />
         </div>
       )}
-      {h === 'any' && <CopyBlock text={prompt} />}
+      {where === 'runner' && (
+        <p className="text-sm text-stone-600">Helion dispatches the builder for you: on this host, a self-hosted machine (your laptop, a VM, a sandbox), GitHub Actions or a managed service behind a webhook. Use <b>Run the builder in a harness</b> above; add runners under <Link className="underline" to={`/p/${key}/settings`}>Settings → Runners</Link>. The pull request, the goldfish review and the merge on G3 follow by themselves.</p>
+      )}
     </div>
   );
 }

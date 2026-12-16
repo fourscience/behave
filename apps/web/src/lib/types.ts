@@ -1,7 +1,9 @@
 /** A role key. Each project defines its own roles; the built-in flows sign with the preset keys. */
 export type Role = string;
 export type RoleColor = 'amber' | 'lime' | 'teal' | 'fuchsia' | 'violet' | 'sky' | 'rose' | 'orange' | 'emerald' | 'indigo' | 'stone';
-export type RoleDef = { key: string; label: string; name: string; description?: string; color: RoleColor; position?: number };
+export type RoleRules = { signs: string[]; maySign: string[]; ownsStages: string[]; produces: { path: string; stage: string; title?: string; optional?: boolean }[]; flows: string[] };
+/** One definition per role: key, label, name, color, description, the role card (markdown) and its flow rules. */
+export type RoleDef = { key: string; label: string; name: string; description?: string; color: RoleColor; position?: number; card?: string; rules?: RoleRules };
 export type Access = 'admin' | 'editor' | 'viewer';
 export type User = { id: string; email: string; name: string; is_admin: boolean };
 export type Project = { id: string; key: string; name: string; description: string; settings: Record<string, string>; me: { access: Access; roles: Role[] }; roles: RoleDef[] };
@@ -13,6 +15,7 @@ export type FlowStep = {
 };
 export type Flow = { key: string; name: string; tier: string; when: string; steps: FlowStep[] };
 export type LevelKey = 'horizon' | 'arc' | 'ray' | 'slice' | 'spark';
+export type Maturity = 'idea' | 'proof' | 'committed';
 export type SourceKind = 'github' | 'jira' | 'bitbucket' | 'confluence';
 export type Purpose = 'context' | 'work' | 'tracker';
 export type Source = { id: string; kind: SourceKind; name: string; purposes: Purpose[]; notes: string; config: Record<string, string>; has_secret: boolean };
@@ -22,6 +25,8 @@ export type WorkItemRow = {
   id: string; number: number; slug: string; title: string; summary: string; flow_key: string; tier: string; stage: string; status: string;
   parent_id: string | null; parent_number: number | null; assignee_id: string | null; assignee_name: string | null; children: number; children_done: number;
   gates: { step_id: string; gate_key: string; status: string }[] | null; active_step: string | null; running: number; position: number; iteration: number;
+  maturity: Maturity; cut_reason: string | null;
+  found_in_version?: string | null; fixed_in_version?: string | null; shipped_in_version?: string | null;
   links: { kind: string; external_id: string; url: string; state: string }[] | null;
 };
 export type Signoff = { id: string; user_id: string; user_name: string; role: Role; decision: 'approve' | 'reject'; comment: string | null; override_reason: string | null; created_at: string };
@@ -43,6 +48,7 @@ export type WorkItem = Omit<WorkItemRow, 'gates' | 'links' | 'children'> & {
   effective_areas: { areas: string[]; from: string };
   areas: string[];
   me: { access: Access; roles: Role[] };
+  releases?: { found_in: { version: string; status: string } | null; fixed_in: { version: string; status: string } | null; shipped_in: { version: string; status: string } | null };
 };
 export type Run = {
   id: string; work_item_id: string | null; step_id: string | null; agent: string; skill: string | null; mode: string | null; provider_label: string; model: string;
@@ -60,7 +66,7 @@ export type Meta = {
   contextPolicy: Record<string, { sees: string; never: string }>;
   harnesses: Record<string, { label: string; needs: string }>;
 };
-export type LibraryItem = { id: string; type: string; name: string; description: string; content: string; meta: Record<string, any>; builtin: boolean; overridden?: boolean; updated_at: string };
+export type LibraryItem = { id: string; type: string; name: string; description: string; content: string; effective?: string; meta: Record<string, any>; builtin: boolean; overridden?: boolean; updated_at: string };
 export type RunnerRow = {
   id: string; project_id: string | null; name: string; kind: 'local' | 'self_hosted' | 'github_actions' | 'webhook'; kind_label: string;
   config: Record<string, string>; harnesses: string[]; info: Record<string, string>; last_seen_at: string | null; online: boolean | null;

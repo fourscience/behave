@@ -1,3 +1,12 @@
+---
+key: pm
+label: PM
+name: Project / delivery manager
+color: lime
+preset: true
+order: 1
+description: Keeps the flow moving: forecasts, status, risks and dependencies.
+---
 # Project / Delivery Manager
 
 (If "PM" means product manager in your company, use the PO card plus `prioritize`.)

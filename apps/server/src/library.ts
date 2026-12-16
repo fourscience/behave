@@ -6,6 +6,7 @@ import path from 'node:path';
 import { config } from './config.ts';
 import { sql } from './db.ts';
 import { BUILTIN_FLOWS, type FlowDef, NO_FLOW } from './domain.ts';
+import { applyRoleRules, listRoles } from './roles.ts';
 
 export type LibraryType = 'skill' | 'agent' | 'flow' | 'prompt' | 'role';
 export type LibraryItem = {
@@ -59,12 +60,7 @@ export async function seedBuiltins() {
     const doc = fs.existsSync(docFile) ? fs.readFileSync(docFile, 'utf8') : '';
     items.push({ type: 'flow', name: flow.key, description: flow.when, content: JSON.stringify(flow, null, 2), meta: { doc } });
   }
-  for (const file of fs.readdirSync(path.join(dir, 'roles')).sort()) {
-    if (file === 'README.md') continue;
-    const text = read('roles', file);
-    const title = text.match(/^#\s+(.+)$/m)?.[1] ?? file;
-    items.push({ type: 'role', name: file.replace(/\.md$/, ''), description: title, content: text, meta: {} });
-  }
+  // Roles are not library items: each project holds its roles (card and rules) in project_roles, seeded from toolkit/roles.
   items.push({ type: 'prompt', name: 'house-rules', description: 'AGENTS.md - rules every agent run receives', content: read('AGENTS.md'), meta: {} });
   items.push({ type: 'prompt', name: 'roles-matrix', description: 'Who does what across the artifact chain', content: read('roles', 'README.md'), meta: {} });
   items.push({ type: 'prompt', name: 'method', description: 'PROJECT.md - why the method looks like this', content: read('PROJECT.md'), meta: {} });
@@ -104,11 +100,18 @@ export async function getLibraryItem(projectId: string, type: LibraryType, name:
   return row;
 }
 
-export async function getFlow(projectId: string, key: string): Promise<FlowDef> {
+/** The flow as written in the library (built-in or the project's own copy). */
+export async function getRawFlow(projectId: string, key: string): Promise<FlowDef> {
   if (key === 'none') return NO_FLOW;
   const item = await getLibraryItem(projectId, 'flow', key);
   if (!item) throw Object.assign(new Error(`Unknown flow ${key}`), { statusCode: 400 });
   return JSON.parse(item.content) as FlowDef;
+}
+
+/** The flow as the project runs it: the library flow plus its roles' rules (gates they sign, stages they own, artifacts they produce). */
+export async function getFlow(projectId: string, key: string): Promise<FlowDef> {
+  const flow = await getRawFlow(projectId, key);
+  return flow.steps.length ? applyRoleRules(flow, await listRoles(projectId)) : flow;
 }
 
 export function skillBody(content: string) {

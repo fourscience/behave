@@ -8,7 +8,8 @@ import { ErrorText, Modal } from './ui.tsx';
 import { useItems } from '../pages/Board.tsx';
 import { canFlow, childLevel, DEFAULT_FLOW, LEVEL_ORDER, LEVEL_STYLE } from '../lib/hierarchy.ts';
 import { useMeta } from '../lib/hooks.ts';
-import type { LevelKey } from '../lib/types.ts';
+import type { LevelKey, Maturity } from '../lib/types.ts';
+import { MATURITY_STYLE } from './Growth.tsx';
 
 /** Process cost follows risk: help people pick the lightest safe flow. */
 const QUESTIONS = [
@@ -29,7 +30,9 @@ export function NewWorkItem({ onClose, parentId: initialParent, defaultFlow, lev
   const [parentId, setParentId] = useState(initialParent ?? '');
   const [level, setLevel] = useState<LevelKey>(initialLevel ?? (initialParentLevel ? childLevel(initialParentLevel) : 'ray'));
   const [f, setF] = useState({ title: '', summary: '', flow_key: defaultFlow ?? DEFAULT_FLOW[level] });
-  const pickLevel = (l: LevelKey) => { setLevel(l); setF((x) => ({ ...x, flow_key: DEFAULT_FLOW[l] })); };
+  // Big bets usually start as ideas; everything below starts committed.
+  const [maturity, setMaturity] = useState<Maturity>(level === 'horizon' || level === 'arc' ? 'idea' : 'committed');
+  const pickLevel = (l: LevelKey) => { setLevel(l); setF((x) => ({ ...x, flow_key: DEFAULT_FLOW[l] })); setMaturity(l === 'horizon' || l === 'arc' ? 'idea' : 'committed'); };
   // Horizons and arcs have their own flows (or roll up); rays and slices pick from the delivery flows.
   const container = level === 'horizon' || level === 'arc';
   const choices = container
@@ -37,7 +40,7 @@ export function NewWorkItem({ onClose, parentId: initialParent, defaultFlow, lev
     : flows.filter((fl) => fl.key !== 'flow-horizon' && fl.key !== 'flow-arc');
   const parents = (items.data ?? []).filter((w) => w.status !== 'done' && LEVEL_ORDER.indexOf(w.level) < LEVEL_ORDER.indexOf(level) && w.level !== 'spark');
   const create = useMutation({
-    mutationFn: () => api(`/api/projects/${key}/work-items`, { body: { ...f, flow_key: canFlow(level) ? f.flow_key : 'none', level, parent_id: parentId || undefined } }),
+    mutationFn: () => api(`/api/projects/${key}/work-items`, { body: { ...f, flow_key: canFlow(level) ? f.flow_key : 'none', level, parent_id: parentId || undefined, maturity: level === 'spark' ? undefined : maturity } }),
     onSuccess: (w) => { onClose(); nav(`/p/${key}/w/${w.number}`); },
   });
   return (
@@ -70,6 +73,17 @@ export function NewWorkItem({ onClose, parentId: initialParent, defaultFlow, lev
         )}
         <div><label className="label" htmlFor="wt">Title</label><input id="wt" className="input" autoFocus required value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} placeholder="An idea, a bug, a change…" /></div>
         <div><label className="label" htmlFor="ws">Summary</label><textarea id="ws" className="input" rows={3} value={f.summary} onChange={(e) => setF({ ...f, summary: e.target.value })} placeholder="What problem, for whom? What happened?" /></div>
+        {level !== 'spark' && <div>
+          <label className="label">Starts as</label>
+          <div className="flex flex-wrap gap-2">
+            {(['idea', 'committed'] as const).map((m) => (
+              <label key={m} className={`cursor-pointer rounded-md border px-2.5 py-1.5 text-sm ${maturity === m ? 'border-stone-900 ring-1 ring-stone-900' : 'border-stone-200 hover:border-stone-400'}`}>
+                <input type="radio" className="sr-only" name="maturity" checked={maturity === m} onChange={() => setMaturity(m)} />
+                <span className="font-medium">{MATURITY_STYLE[m].label}</span> <span className="text-xs text-stone-500">{m === 'idea' ? 'ambitious, not bet on: prove it, commit it at its bet, or cut it' : 'bet on already: run the whole flow'}</span>
+              </label>
+            ))}
+          </div>
+        </div>}
         {canFlow(level) && <div>
           <label className="label">Flow (process cost follows risk)</label>
           {!container && <div className="mb-2 rounded-md bg-stone-50 p-2 text-xs text-stone-600">

@@ -2,33 +2,24 @@
 // built-in flows from toolkit/skills/flow-*. Projects can override flows in
 // the library; these are the defaults.
 
-// Roles are per project data (project_roles). A new project starts from the
-// preset below; admins rename, add and remove roles. Flows name roles by key.
+// Roles are per project data (project_roles). The built-in roles live in one place: the role cards in
+// toolkit/roles/<key>.md, whose frontmatter holds key, label, name, color, description and flow rules,
+// and whose body is the card. A new project copies the preset cards; admins rename, add and remove roles.
+// Flows name roles by key; a role's rules add it to every flow of its project (see applyRoleRules).
 export type Role = string;
 export const ROLE_COLORS = ['amber', 'lime', 'teal', 'fuchsia', 'violet', 'sky', 'rose', 'orange', 'emerald', 'indigo', 'stone'] as const;
 export type RoleColor = (typeof ROLE_COLORS)[number];
-export type RoleDef = { key: string; label: string; name: string; description: string; color: RoleColor };
+/** Where a role takes part in every flow of its project, on top of what the flows themselves say. */
+export type RoleRules = {
+  signs: string[];       // gate keys (G1..G5, accept, …) this role must approve
+  maySign: string[];     // gate keys this role may co-sign
+  ownsStages: string[];  // stages whose steps wait on this role too
+  produces: { path: string; stage: string; title?: string; optional?: boolean }[]; // a doc step per artifact
+  flows: string[];       // only these flows; empty = every flow
+};
+export const EMPTY_RULES: RoleRules = { signs: [], maySign: [], ownsStages: [], produces: [], flows: [] };
+export type RoleDef = { key: string; label: string; name: string; description: string; color: RoleColor; card: string; rules: RoleRules };
 export const ROLE_KEY = /^[a-z][a-z0-9-]{0,23}$/;
-
-/** The suggested starting set: the roles the built-in flows sign with. */
-export const ROLE_PRESET: RoleDef[] = [
-  { key: 'po', label: 'PO', name: 'Product Owner', description: 'Owns the why and the bet. Signs G1 Bet, G2 Ready and G5 Outcome.', color: 'amber' },
-  { key: 'pm', label: 'PM', name: 'Project / delivery manager', description: 'Keeps the flow moving: forecasts, status, risks and dependencies.', color: 'lime' },
-  { key: 'ba', label: 'BA', name: 'Business Analyst', description: 'Turns the problem into rules, examples and a spec.', color: 'teal' },
-  { key: 'ux', label: 'UX', name: 'UX designer', description: 'Owns the flows and every state a user can see.', color: 'fuchsia' },
-  { key: 'qa', label: 'QA', name: 'QA', description: 'Plans risk-based testing and co-signs G2 Ready.', color: 'violet' },
-  { key: 'dev', label: 'Dev', name: 'Developer', description: 'Builds and reviews; signs G3 Merge and G4 Release as a peer.', color: 'sky' },
-];
-
-/** Extra roles teams often add. Offered next to the preset; nothing signs with them until a flow says so. */
-export const ROLE_SUGGESTIONS: RoleDef[] = [
-  { key: 'lead', label: 'Lead', name: 'Tech lead', description: 'Owns architecture decisions and ADRs; a natural approver for risky changes.', color: 'indigo' },
-  { key: 'sec', label: 'Sec', name: 'Security', description: 'Reviews auth, data and public API changes before release.', color: 'rose' },
-  { key: 'ops', label: 'Ops', name: 'Operations / SRE', description: 'Owns rollout, monitoring and rollback.', color: 'orange' },
-  { key: 'data', label: 'Data', name: 'Data / analytics', description: 'Defines and checks success measures and outcome data.', color: 'emerald' },
-  { key: 'legal', label: 'Legal', name: 'Compliance / legal', description: 'Signs off on regulated or contractual changes.', color: 'stone' },
-  { key: 'stake', label: 'Stakeholder', name: 'Stakeholder', description: 'Gives input and feedback; usually comments rather than signs.', color: 'stone' },
-];
 
 export const AGENTS = ['elephant', 'scout', 'builder', 'goldfish', 'scribe'] as const;
 export type AgentName = (typeof AGENTS)[number];

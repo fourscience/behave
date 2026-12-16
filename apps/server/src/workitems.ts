@@ -5,6 +5,7 @@ import { getFlow } from './library.ts';
 import { getOrCreateArtifact, resolvePath, slugify, writeVersion } from './artifacts.ts';
 import { logActivity } from './activity.ts';
 import { httpError } from './auth.ts';
+import { assertCommitted } from './growth.ts';
 
 export type WorkItem = {
   id: string;
@@ -22,6 +23,11 @@ export type WorkItem = {
   assignee_id: string | null;
   level: Level;
   iteration: number;
+  maturity: 'idea' | 'proof' | 'committed';
+  cut_reason: string | null;
+  found_in: string | null;
+  fixed_in: string | null;
+  shipped_in: string | null;
 };
 
 export async function getWorkItem(id: string) {
@@ -52,6 +58,7 @@ export async function createWorkItem(input: {
   parentId?: string | null;
   level?: Level;
   initialDocs?: Record<string, string>;
+  maturity?: 'idea' | 'proof' | 'committed';
 }) {
   const parent = input.parentId ? await getWorkItem(input.parentId) : null;
   if (parent && parent.project_id !== input.projectId) throw httpError(400, 'The parent belongs to another project');
@@ -66,9 +73,10 @@ export async function createWorkItem(input: {
     const [{ n }] = await tx`select coalesce(max(number), 0)::int + 1 as n from work_items where project_id = ${input.projectId}`;
     const [{ pos }] = await tx`select coalesce(max(position), 0) + 1 as pos from work_items where project_id = ${input.projectId}`;
     const [row] = await tx<WorkItem[]>`
-      insert into work_items (project_id, number, slug, title, summary, flow_key, tier, stage, parent_id, created_by, position, level)
+      insert into work_items (project_id, number, slug, title, summary, flow_key, tier, stage, parent_id, created_by, position, level, maturity)
       values (${input.projectId}, ${n}, ${slugify(input.title)}, ${input.title}, ${input.summary ?? ''}, ${flow.key},
-              ${input.tier ?? flow.tier}, ${level === 'spark' ? 'build' : flow.steps[0]?.stage ?? 'discover'}, ${input.parentId ?? null}, ${input.userId}, ${pos}, ${level})
+              ${input.tier ?? flow.tier}, ${level === 'spark' ? 'build' : flow.steps[0]?.stage ?? 'discover'}, ${input.parentId ?? null}, ${input.userId}, ${pos}, ${level},
+              ${level === 'spark' ? 'committed' : input.maturity ?? 'committed'})
       returning *`;
     for (const [i, step] of flow.steps.entries()) {
       await tx`insert into work_item_steps (work_item_id, step_id, status) values (${row.id}, ${step.id}, ${i === 0 ? 'active' : 'todo'})`;
@@ -96,13 +104,20 @@ export async function stepStatuses(workItemId: string) {
   return new Map(rows.map((r) => [r.step_id, r.status]));
 }
 
-/** Flows can gain steps after an item was created (a new built-in, a project customization): add their rows. */
-async function ensureSteps(workItemId: string, flow: FlowDef) {
+/**
+ * Flows can gain steps after an item was created (a new built-in, a project customization, a role's rules): add their rows.
+ * A step in a stage the item has already left is skipped, so new rules never pull work backwards.
+ */
+async function ensureSteps(w: WorkItem, flow: FlowDef) {
+  const here = STAGES.indexOf(w.stage as never);
   for (const step of flow.steps) {
-    await sql`insert into work_item_steps (work_item_id, step_id, status) values (${workItemId}, ${step.id}, 'todo') on conflict do nothing`;
+    const passed = w.status !== 'active' || STAGES.indexOf(step.stage) < here;
+    const status = passed && step.kind !== 'gate' ? 'skipped' : 'todo';
+    await sql`insert into work_item_steps (work_item_id, step_id, status, note)
+      values (${w.id}, ${step.id}, ${status}, ${status === 'skipped' ? 'added to the flow after this item passed its stage' : null}) on conflict do nothing`;
     if (step.kind === 'gate' && step.gate) {
-      const [g] = await sql`select 1 from gates where work_item_id = ${workItemId} and step_id = ${step.id}`;
-      if (!g) await sql`insert into gates (work_item_id, step_id, gate_key) values (${workItemId}, ${step.id}, ${step.gate.key})`;
+      const [g] = await sql`select 1 from gates where work_item_id = ${w.id} and step_id = ${step.id}`;
+      if (!g) await sql`insert into gates (work_item_id, step_id, gate_key) values (${w.id}, ${step.id}, ${step.gate.key})`;
     }
   }
 }
@@ -162,7 +177,7 @@ export async function recompute(workItemId: string) {
   const w = await getWorkItem(workItemId);
   if (w.flow_key === 'none') return rollup(w);
   const flow = await getFlow(w.project_id, w.flow_key);
-  await ensureSteps(w.id, flow);
+  await ensureSteps(w, flow);
   const statuses = await stepStatuses(w.id);
   for (const step of flow.steps) {
     if (step.kind !== 'build' || statuses.get(step.id) === 'done') continue;
@@ -191,6 +206,7 @@ export async function setStepStatus(w: WorkItem, step: FlowStep, status: 'todo' 
   if (step.kind === 'gate' && (status === 'done' || status === 'skipped') && !(status === 'skipped' && step.optional))
     throw httpError(400, `${step.title} is a human gate: decide it with sign-offs, not by marking it done`);
   if (status === 'skipped' && !step.optional) throw httpError(400, `${step.title} is required in this flow and cannot be skipped`);
+  if (status === 'done' || status === 'active') assertCommitted(w, step.stage);
   await sql`
     update work_item_steps set status = ${status}, note = ${note ?? null}, updated_by = ${userId}, updated_at = now()
     where work_item_id = ${w.id} and step_id = ${step.id}`;
@@ -206,6 +222,7 @@ export async function moveToStage(w: WorkItem, flow: FlowDef, target: string, us
   // Dragging back from verify into build is an iteration: reopen the noon loop with a reason.
   if (target === 'build' && w.stage === 'verify') return iterate(w, flow, 'Moved back to build on the board.', userId);
   if (ti < 0) throw httpError(400, 'Unknown stage');
+  assertCommitted(w, target);
   if (!flow.steps.some((s) => order.indexOf(s.stage) >= ti) && target !== 'done') throw httpError(400, `The ${flow.name} flow has no ${target} stage`);
   const statuses = await stepStatuses(w.id);
   const gates = await sql`select step_id, status from gates where work_item_id = ${w.id}`;

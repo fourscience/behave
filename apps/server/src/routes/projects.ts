@@ -4,10 +4,10 @@ import { logActivity } from '../activity.ts';
 import { httpError, membership, projectIdFromKey, requireProject, requireUser } from '../auth.ts';
 import { randomToken } from '../crypto.ts';
 import { sql } from '../db.ts';
-import { ROLE_COLORS, ROLE_KEY, ROLE_PRESET } from '../domain.ts';
+import { EMPTY_RULES, ROLE_COLORS, ROLE_KEY, STAGES } from '../domain.ts';
 import { publish } from '../hub.ts';
 import { ensureProjectDocs } from '../artifacts.ts';
-import { assertRoles, listRoles, roleSuggestions, roleUsage, seedRoles } from '../roles.ts';
+import { assertRoles, assertRules, builtinRoles, listRoles, presetRoles, roleSuggestions, roleUsage, seedRoles } from '../roles.ts';
 
 const roleList = z.array(z.string()).default([]);
 const roleFields = z.object({
@@ -15,6 +15,14 @@ const roleFields = z.object({
   name: z.string().trim().min(1).max(60),
   description: z.string().max(500).default(''),
   color: z.enum(ROLE_COLORS).default('stone'),
+  card: z.string().max(20000).optional(),
+  rules: z.object({
+    signs: z.array(z.string().trim().min(1)).default([]),
+    maySign: z.array(z.string().trim().min(1)).default([]),
+    ownsStages: z.array(z.enum(STAGES)).default([]),
+    produces: z.array(z.object({ path: z.string().trim().min(1), stage: z.enum(STAGES), title: z.string().optional(), optional: z.boolean().optional() })).default([]),
+    flows: z.array(z.string()).default([]),
+  }).optional(),
 });
 const access = z.enum(['admin', 'editor', 'viewer']);
 
@@ -76,19 +84,27 @@ export function projectRoutes(app: FastifyInstance) {
     const id = await projectIdFromKey((req.params as { key: string }).key);
     await requireProject(req, id);
     const roles = await listRoles(id);
-    return { roles, usage: await roleUsage(id), suggestions: roleSuggestions(roles), preset: ROLE_PRESET.map((r) => r.key) };
+    return { roles, usage: await roleUsage(id), suggestions: roleSuggestions(roles), preset: presetRoles().map((r) => r.key), stages: STAGES };
   });
 
   app.post('/api/projects/:key/roles', async (req) => {
     const id = await projectIdFromKey((req.params as { key: string }).key);
     const { user } = await requireProject(req, id, 'admin');
-    const body = roleFields.extend({ key: z.string().trim().toLowerCase().regex(ROLE_KEY, 'Key: a lowercase letter, then letters, digits or dashes (max 24)') }).parse(req.body);
+    const body = roleFields.extend({ color: z.enum(ROLE_COLORS).optional(), key: z.string().trim().toLowerCase().regex(ROLE_KEY, 'Key: a lowercase letter, then letters, digits or dashes (max 24)') }).parse(req.body);
     const [dupe] = await sql`select 1 from project_roles where project_id = ${id} and key = ${body.key}`;
     if (dupe) throw httpError(409, `Role ${body.key} already exists`);
+    // A built-in role brings its card and rules along, unless the request gives its own.
+    const builtin = builtinRoles().find((b) => b.key === body.key);
+    const card = body.card ?? builtin?.card ?? `# ${body.name}\n\n${body.description}\n`;
+    const rules = { ...EMPTY_RULES, ...(body.rules ?? builtin?.rules ?? {}) };
+    const description = body.description || builtin?.description || '';
+    const color = body.color ?? builtin?.color ?? 'stone';
+    assertRules(rules);
     const [{ next }] = await sql`select coalesce(max(position) + 1, 0)::int as next from project_roles where project_id = ${id}`;
     const [r] = await sql`
-      insert into project_roles (project_id, key, label, name, description, color, position)
-      values (${id}, ${body.key}, ${body.label}, ${body.name}, ${body.description}, ${body.color}, ${next}) returning key, label, name, description, color, position`;
+      insert into project_roles (project_id, key, label, name, description, color, card, rules, position)
+      values (${id}, ${body.key}, ${body.label}, ${body.name}, ${description}, ${color}, ${card}, ${sql.json(rules as never)}, ${next})
+      returning key, label, name, description, color, card, rules, position`;
     await logActivity({ projectId: id, userId: user.id, action: 'role.created', summary: `added the ${body.name} role (${body.key})` });
     publish({ projectId: id, type: 'project.updated' });
     return r;
@@ -99,13 +115,20 @@ export function projectRoutes(app: FastifyInstance) {
     const id = await projectIdFromKey(key);
     const { user } = await requireProject(req, id, 'admin');
     const body = roleFields.partial().extend({ position: z.number().int().optional() }).parse(req.body);
+    if (body.rules) assertRules({ ...EMPTY_RULES, ...body.rules });
     const [r] = await sql`
       update project_roles set label = coalesce(${body.label ?? null}, label), name = coalesce(${body.name ?? null}, name),
         description = coalesce(${body.description ?? null}, description), color = coalesce(${body.color ?? null}, color),
-        position = coalesce(${body.position ?? null}, position)
-      where project_id = ${id} and key = ${role} returning key, label, name, description, color, position`;
+        position = coalesce(${body.position ?? null}, position), card = coalesce(${body.card ?? null}, card),
+        rules = coalesce(${body.rules ? sql.json(body.rules as never) : null}, rules)
+      where project_id = ${id} and key = ${role} returning key, label, name, description, color, card, rules, position`;
+    if (r && body.rules) {
+      // New required steps or signers apply to open work at once: bring its steps up to date.
+      const { recompute } = await import('../workitems.ts');
+      for (const { id: wid } of await sql`select id from work_items where project_id = ${id} and status = 'active' and flow_key <> 'none'`) await recompute(wid);
+    }
     if (!r) throw httpError(404, `No role ${role}`);
-    await logActivity({ projectId: id, userId: user.id, action: 'role.updated', summary: `updated the ${r.name} role (${role})` });
+    await logActivity({ projectId: id, userId: user.id, action: 'role.updated', summary: `updated the ${r.name} role (${role})${body.rules ? ', including its flow rules' : ''}` });
     publish({ projectId: id, type: 'project.updated' });
     return r;
   });

@@ -1,3 +1,12 @@
+---
+key: dev
+label: Dev
+name: Developer
+color: sky
+preset: true
+order: 5
+description: Builds and reviews; signs G3 Merge and G4 Release as a peer.
+---
 # Developer
 
 **You bring:** the system's reality - code, constraints, cost, operability.

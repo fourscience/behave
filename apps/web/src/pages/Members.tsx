@@ -1,18 +1,18 @@
 import { useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { Link2, Plus, Trash2, UserCog } from 'lucide-react';
+import { ChevronDown, ChevronRight, Link2, Plus, Trash2, UserCog } from 'lucide-react';
 import { api } from '../lib/api.ts';
 import { queryClient } from '../lib/query.ts';
-import { useMe, useProject, useProjectKey } from '../lib/hooks.ts';
+import { useMe, useMeta, useProject, useProjectKey } from '../lib/hooks.ts';
 import { Avatar, ErrorText, Markdown, PageHeader, ROLE_COLOR, RoleChip, roleDef } from '../components/ui.tsx';
-import { useLibrary } from '../lib/flows.ts';
-import type { Access, Role, RoleColor, RoleDef } from '../lib/types.ts';
+import { useFlows, useLibrary } from '../lib/flows.ts';
+import type { Access, Role, RoleColor, RoleDef, RoleRules } from '../lib/types.ts';
 import { CopyBlock } from './Profile.tsx';
 
 type RoleUse = { flow: string; step: string; title: string; as: 'signer' | 'optional signer' | 'owner' };
 type RolesData = {
   roles: RoleDef[];
-  usage: Record<string, { flows: RoleUse[]; members: number; invites: number }>;
+  usage: Record<string, { flows: RoleUse[]; ruled: RoleUse[]; members: number; invites: number }>;
   suggestions: (RoleDef & { preset: boolean })[];
 };
 const COLORS = Object.keys(ROLE_COLOR) as RoleColor[];
@@ -96,6 +96,7 @@ function RolesEditor({ projectKey, isAdmin }: { projectKey: string; isAdmin: boo
   const add = useMutation({ mutationFn: (r: Omit<RoleDef, 'position'>) => api(`/api/projects/${projectKey}/roles`, { body: r }), onSuccess: () => { refresh(); setDraft(EMPTY); } });
   const del = useMutation({ mutationFn: (key: string) => api(`/api/projects/${projectKey}/roles/${key}`, { method: 'DELETE' }), onSuccess: refresh });
   const [draft, setDraft] = useState(EMPTY);
+  const [open, setOpen] = useState<string | null>(null);
   const d = data.data;
   return (
     <div className="card mt-6 p-4">
@@ -103,6 +104,7 @@ function RolesEditor({ projectKey, isAdmin }: { projectKey: string; isAdmin: boo
       <p className="mb-3 text-sm text-stone-500">
         The project started from the suggested preset. Flows refer to roles by key: a gate is signed by people holding its signer roles.
         A role that still signs a gate cannot be removed; change the flow in the Library first.
+        Each role has one definition here: its card, and <b>flow rules</b> that add it to every flow (sign a gate, own a stage, produce an artifact).
       </p>
       <div className="divide-y divide-stone-100">
         {d?.roles.map((r) => {
@@ -132,8 +134,13 @@ function RolesEditor({ projectKey, isAdmin }: { projectKey: string; isAdmin: boo
                   {use?.members ?? 0} {use?.members === 1 ? 'person' : 'people'}
                   {signs.length > 0 && <> · signs {[...new Set(signs.map((u) => u.title))].join(', ')}</>}
                   {other.length > 0 && <> · also in {new Set(other.map((u) => u.flow)).size} flow(s) as owner or optional signer</>}
-                  {!use?.flows.length && <> · no flow uses it yet</>}
+                  {(use?.ruled.length ?? 0) > 0 && <> · its rules add it to {use!.ruled.length} step(s)</>}
+                  {!use?.flows.length && !use?.ruled.length && <> · no flow uses it yet</>}
                 </div>
+                <button className="flex items-center gap-1 text-xs text-stone-600 underline" onClick={() => setOpen(open === r.key ? null : r.key)}>
+                  {open === r.key ? <ChevronDown size={12} /> : <ChevronRight size={12} />}Card &amp; flow rules
+                </button>
+                {open === r.key && <RoleDetails role={r} isAdmin={isAdmin} ruled={use?.ruled ?? []} onSave={(patch) => save.mutate({ key: r.key, ...patch })} />}
               </div>
               {isAdmin && (
                 <button className="btn btn-ghost h-fit p-1 disabled:opacity-30" aria-label={`Remove ${r.name}`} disabled={signs.length > 0}
@@ -183,6 +190,68 @@ function ColorPick({ value, onChange }: { value: RoleColor; onChange: (c: RoleCo
         <button type="button" key={c} role="radio" aria-checked={value === c} aria-label={c} onClick={() => onChange(c)}
           className={`h-5 w-5 rounded-full ${ROLE_COLOR[c].split(' ')[0]} ${value === c ? 'ring-2 ring-stone-900 ring-offset-1 ring-offset-white' : ''}`} />
       ))}
+    </div>
+  );
+}
+
+const NO_RULES: RoleRules = { signs: [], maySign: [], ownsStages: [], produces: [], flows: [] };
+
+/** A role's card and the rules that add it to every flow of the project. */
+function RoleDetails({ role, isAdmin, ruled, onSave }: { role: RoleDef; isAdmin: boolean; ruled: RoleUse[]; onSave: (p: Partial<RoleDef>) => void }) {
+  const meta = useMeta();
+  const { flows } = useFlows();
+  const [card, setCard] = useState(role.card ?? '');
+  const [rules, setRules] = useState<RoleRules>({ ...NO_RULES, ...role.rules });
+  const [produce, setProduce] = useState({ path: '', stage: 'specify' });
+  const gates = [...new Set(['G1', 'G2', 'G3', 'G4', 'G5', ...Object.keys(meta.data?.gates ?? {})])];
+  const stages = (meta.data?.stages ?? []).filter((x) => x !== 'done');
+  const toggle = (k: 'signs' | 'maySign' | 'ownsStages' | 'flows', v: string) => {
+    const has = rules[k].includes(v);
+    const next = { ...rules, [k]: has ? rules[k].filter((x) => x !== v) : [...rules[k], v] };
+    if (!has && k === 'signs') next.maySign = next.maySign.filter((x) => x !== v);
+    if (!has && k === 'maySign') next.signs = next.signs.filter((x) => x !== v);
+    setRules(next);
+  };
+  const dirty = card !== (role.card ?? '') || JSON.stringify(rules) !== JSON.stringify({ ...NO_RULES, ...role.rules });
+  const label = meta.data?.gates ?? {};
+  return (
+    <div className="mt-2 space-y-3 rounded-md border border-stone-200 bg-stone-50 p-3 text-sm">
+      <div className="grid gap-3 md:grid-cols-2">
+        <div>
+          <div className="label">Role card</div>
+          {isAdmin ? <textarea className="input h-48 font-mono text-xs" value={card} onChange={(e) => setCard(e.target.value)} aria-label={`${role.key} card`} />
+            : <div className="max-h-64 overflow-auto rounded bg-white p-2"><Markdown>{card}</Markdown></div>}
+        </div>
+        <div className="space-y-2">
+          <div className="label">Flow rules</div>
+          <fieldset disabled={!isAdmin} className="space-y-2">
+            <div><div className="text-xs text-stone-500">Must sign (required at every gate with this key)</div>
+              <div className="flex flex-wrap gap-2">{gates.map((g) => <label key={g} className="flex items-center gap-1 text-xs" title={label[g]?.question}><input type="checkbox" checked={rules.signs.includes(g)} onChange={() => toggle('signs', g)} />{label[g]?.label ?? g}</label>)}</div></div>
+            <div><div className="text-xs text-stone-500">May co-sign</div>
+              <div className="flex flex-wrap gap-2">{gates.map((g) => <label key={g} className="flex items-center gap-1 text-xs"><input type="checkbox" checked={rules.maySign.includes(g)} onChange={() => toggle('maySign', g)} />{label[g]?.label ?? g}</label>)}</div></div>
+            <div><div className="text-xs text-stone-500">Owns the steps of these stages (they wait on this role too)</div>
+              <div className="flex flex-wrap gap-2">{stages.map((st) => <label key={st} className="flex items-center gap-1 text-xs"><input type="checkbox" checked={rules.ownsStages.includes(st)} onChange={() => toggle('ownsStages', st)} />{st}</label>)}</div></div>
+            <div><div className="text-xs text-stone-500">Produces (a required doc step in flows that have the stage)</div>
+              <ul className="space-y-0.5">{rules.produces.map((p, i) => (
+                <li key={i} className="flex items-center gap-2 text-xs"><code>{p.path}</code> in {p.stage}
+                  <label className="flex items-center gap-1"><input type="checkbox" checked={!!p.optional} onChange={() => setRules({ ...rules, produces: rules.produces.map((x, j) => (j === i ? { ...x, optional: !x.optional } : x)) })} />optional</label>
+                  {isAdmin && <button type="button" className="text-stone-400" aria-label={`Remove ${p.path}`} onClick={() => setRules({ ...rules, produces: rules.produces.filter((_, j) => j !== i) })}><Trash2 size={11} /></button>}
+                </li>))}</ul>
+              {isAdmin && <div className="mt-1 flex gap-1">
+                <input className="input w-40 py-0.5 font-mono text-xs" placeholder="architecture.md" value={produce.path} onChange={(e) => setProduce({ ...produce, path: e.target.value })} />
+                <select className="input w-auto py-0.5 text-xs" value={produce.stage} onChange={(e) => setProduce({ ...produce, stage: e.target.value })}>{stages.map((st) => <option key={st}>{st}</option>)}</select>
+                <button type="button" className="btn py-0.5 text-xs" disabled={!produce.path.trim()} onClick={() => { setRules({ ...rules, produces: [...rules.produces, { path: produce.path.trim(), stage: produce.stage }] }); setProduce({ ...produce, path: '' }); }}><Plus size={11} />Add</button>
+              </div>}</div>
+            <div><div className="text-xs text-stone-500">Only in these flows (none ticked: every flow)</div>
+              <div className="flex flex-wrap gap-2">{flows.map((f) => <label key={f.key} className="flex items-center gap-1 text-xs"><input type="checkbox" checked={rules.flows.includes(f.key)} onChange={() => toggle('flows', f.key)} />{f.name}</label>)}</div></div>
+          </fieldset>
+          {ruled.length > 0 && <p className="text-xs text-stone-500">Now adds it to: {ruled.map((u) => `${u.title} (${u.flow.replace('flow-', '')}, ${u.as})`).join('; ')}</p>}
+        </div>
+      </div>
+      {isAdmin && <div className="flex items-center gap-2">
+        <button className="btn btn-primary py-1 text-xs" disabled={!dirty} onClick={() => onSave({ card, rules })}>Save card and rules</button>
+        <span className="text-xs text-stone-500">Rules apply to open work at once; steps in stages an item has already passed are skipped.</span>
+      </div>}
     </div>
   );
 }

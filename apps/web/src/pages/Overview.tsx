@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { ArrowRight } from 'lucide-react';
 import { api } from '../lib/api.ts';
 import { useMeta, useProject, useProjectKey } from '../lib/hooks.ts';
-import { useFlows, useLibrary } from '../lib/flows.ts';
+import { useFlows } from '../lib/flows.ts';
 import { useItems } from './Board.tsx';
 import { Markdown, PageHeader, PHASE_STYLE, RoleChip, roleDef, StageBadge } from '../components/ui.tsx';
 import type { Role } from '../lib/types.ts';
@@ -17,7 +17,6 @@ export function OverviewPage() {
   const meta = useMeta();
   const items = useItems();
   const { byKey } = useFlows();
-  const roles = useLibrary('role');
   const myRoles = project.data?.me.roles ?? [];
   const defs = project.data?.roles ?? [];
   const [lens, setLens] = useState<Role>(myRoles[0] ?? defs[0]?.key ?? 'po');
@@ -28,7 +27,6 @@ export function OverviewPage() {
     const step = byKey[w.flow_key]?.steps.find((s) => s.id === w.active_step);
     return step && step.owners.includes(lens) ? [{ w, step }] : [];
   });
-  const card = roles.data?.find((r) => r.name === lens);
   const gates = (inbox.data?.gates ?? []).filter((g) => g.project_key === key);
 
   return (
@@ -95,7 +93,7 @@ export function OverviewPage() {
         </div>
         <aside className="card h-fit p-4">
           <div className="label">Role card</div>
-          {card ? <Markdown>{card.content}</Markdown> : <><h3 className="font-semibold">{lensDef.name}</h3><p className="mt-1 text-sm text-stone-600">{lensDef.description || 'No description yet. Add one under People & roles.'}</p></>}
+          {lensDef.card?.trim() ? <Markdown>{lensDef.card}</Markdown> : <><h3 className="font-semibold">{lensDef.name}</h3><p className="mt-1 text-sm text-stone-600">{lensDef.description || 'No description yet. Add one under People & roles.'}</p></>}
         </aside>
       </div>
     </div>

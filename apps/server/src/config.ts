@@ -24,4 +24,6 @@ export const config = {
   // Repositories by local path or file:// (tests, demos). Otherwise only https:// and ssh:// remotes are cloned.
   allowLocalRepos: process.env.ALLOW_LOCAL_REPOS === 'true',
   runnerScript: path.resolve(here, '../runner/helion-runner.mjs'),
+  // The helion CLI: the harness API from a terminal, and harness sessions on your own machine (no MCP needed).
+  cliScript: path.resolve(here, '../cli/helion.mjs'),
 };

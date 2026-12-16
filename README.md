@@ -116,12 +116,32 @@ A feature can be split into **slices**, and each slice becomes its own `flow-lit
 
 ### Roles and gates
 Members have an access level (admin, editor, viewer) and roles. Each project defines its own roles
-under **People & roles**. A new project starts from a suggested preset (PO, PM, BA, UX, QA, Dev, the
-roles the built-in flows sign with). Admins can then:
-- rename a role (label, name, description, color),
-- add a role from the suggestions (Tech lead, Security, Ops, Data, Compliance, Stakeholder) or make their own,
+under **People & roles**. A role has one definition: its **role card**. Built-in cards live in
+`toolkit/roles/<key>.md` (frontmatter: key, label, name, color, description and flow rules; body: the card
+agents and the Overview show). A project copies a card when it adds the role and can edit it there; the
+export writes it back as `roles/<key>.md`. The Library no longer has a separate Roles tab.
+
+A new project starts from the preset (PO, PM, BA, UX, QA, Dev, the roles the built-in flows sign with).
+Admins can then:
+- rename a role (label, name, description, color) and edit its card,
+- add a built-in role (Tech lead, Architect, Security, Ops, Data, Compliance, Stakeholder), which brings its
+  card and rules, or make their own,
 - remove a role. A role that still signs a gate in one of the project's flows can't be removed until
   that flow is changed in the Library. Removing a role takes it away from members and open invites.
+
+**Role rules** put a role into the flows without editing them (**Card & flow rules** on the role):
+
+| Rule | Effect on every flow (or only the flows ticked) |
+|---|---|
+| Must sign `G2` | the role becomes a required signer and owner of every gate with that key |
+| May co-sign `G2` | the role becomes an optional signer |
+| Owns stages `specify, plan` | the role is an owner of the agent and doc steps in those stages |
+| Produces `architecture.md` in `specify` | a required (or optional) doc step, owned by the role, before that stage's first gate; flows without the stage are left alone |
+
+The flow a work item runs is the library flow plus these rules (the *effective flow*; the Library preview
+shows it). Changing a rule updates open work items: a new step in a stage the item has already passed is
+added as skipped, never as a blocker. Example: add the Tech lead and tick *Must sign G3*, and every merge gate
+waits for a tech lead; add the Architect and it co-signs G2 and writes `architecture.md` while specifying.
 
 Flows refer to roles by key, so a custom flow can have a gate signed by, say, `sec`. Saving a flow that
 names a role the project doesn't have is refused.
@@ -133,6 +153,25 @@ Gates G1–G5 are signed by the roles the flow names. The server refuses a signa
 - (on peer gates) the signer is the author.
 
 An admin can override any of these, but must give a reason, and the reason is logged.
+
+### Growing ideas: idea → proof → committed, or cut
+A work item has a **maturity**. Horizons and arcs usually start as an **idea**: they can be framed and
+shaped (sunrise), but nothing past `shape` runs until the item is **committed**. **Proof of concept**
+adds a child running `flow-spike` (a timeboxed experiment) and marks the idea as a **proof**. Approving the
+bet gate (G1, or `decide` in a spike) commits the item; an item whose flow has no bet gate can be committed
+by hand. **Cut** drops an item and its open children with a reason that stays visible (Map → *Show cut*);
+**Revive** brings the item itself back. Maturity only grows: a committed item is cut, not demoted.
+
+### Releases: versions, notes, found in / fixed in / shipped in
+**Releases** lists the product's versions (`1.4.0`, `2026.12`, …). Refer to one as `KEY@version`
+(`HEL@1.4.0`) in the board filter, the CLI and MCP. On a work item:
+- **Fixed in** / **Ships in**: the planned release the change goes out in,
+- **Found in** (bugs): the release the bug was seen in,
+- **Shipped in**: stamped when the release ships, on every item planned for it that reached `release`.
+  Items that didn't are listed as left behind and stay planned.
+
+**Draft notes** writes `releases/<version>.md` (new and changed, fixed with where it was found, known issues)
+as a project doc you edit like any other. Shipped releases can't be deleted.
 
 ### Agents and context policy
 | Agent | Sees | Never sees |
@@ -240,6 +279,27 @@ pushes and streams its log into the run card. Helion then:
 3. posts the goldfish's verify report on the pull request,
 4. merges the pull request when **G3 is approved**, only at the commit that was built and reviewed (GitHub refuses if the branch moved since), and only pull requests Helion opened; PRs linked by hand are never commented on or merged (**Settings → When G3 is approved** turns this off). A G3 rejection sends it back to build; the next build pushes to the same PR.
 
+### Run the session anywhere: CLI, REST or MCP
+A person can also run a step themselves in their own harness, wherever the code is
+([ADR 0003](docs/adr/0003-harness-api-and-cli.md)). The step panel's **Run the session where you want** has a
+tab per place: your machine, a sandbox or container, a CI or cloud job, an MCP client, or a Helion runner.
+MCP is one way in; companies that deny MCP use the same functions over plain HTTPS:
+
+- **REST** under `/api/v1` with `Authorization: Bearer hln_…` (a token from your profile): `projects`,
+  `items?project=HEL`, `items/HEL-12` (markdown), `items/HEL-12/task?step=build`,
+  `PUT items/HEL-12/artifacts/build.md`, `items/HEL-12/messages`, `items/HEL-12/steps/build/complete`,
+  `releases/HEL@1.4.0`, `skills/<name>`, `sources`, `read`, `search`.
+- **CLI**: `curl $HELION/cli.mjs -o ~/.local/bin/helion.mjs` (Node 20+, no dependencies), then
+  `helion login --url … --token hln_…`, or set `HELION_URL` and `HELION_TOKEN` in CI.
+  `helion session HEL-12 --harness claude` writes the task to a file, runs Claude Code (or `codex`,
+  `copilot`, or any command with `{task_file}`) in the current checkout, writes `build.md` from the git
+  changes if the harness didn't, posts a note and, with `--yes`, completes the step. Other commands:
+  `projects`, `items`, `show`, `task`, `skill`, `release`, `sources`, `read`, `search`, `write`, `post`, `done`.
+- **Sandbox**: the same command inside `docker run … node:22` with the repository mounted.
+  **Settings → Runners** also gives a sandboxed self-hosted runner command.
+
+Gates and reviews are never completed this way: people sign gates in Helion and the goldfish reviews.
+
 **Repositories created by Helion.** Under **Sources**, connect a GitHub account (a token with repo and workflow scope; it also becomes each new repository's push token, so runners see it: for anything beyond a demo, edit the source afterwards to a fine-grained token for that one repository),
 **Propose repositories** (the elephant reads the project description; the mock proposes one), edit the list and
 **Create**. Each one is created on GitHub, connected as a work source, and gets the way of working
@@ -283,7 +343,8 @@ pnpm build       # builds the SPA into apps/server/public; `pnpm start` serves b
 - References are snapshots: refresh or re-import them when the page changes (no Confluence webhooks yet).
 - Email/password auth only: no SSO, and no email delivery (invites are links you copy).
 - The web bundle is a single 1.3 MB chunk (HEL-2).
-- Runners work in a temporary checkout, not a container: a harness can run any command the runner's user can. Use a dedicated machine or user for self-hosted runners, and `LOCAL_RUNNER=false` where the server must stay clean.
+- Runners work in a temporary checkout, not a container: a harness can run any command the runner's user can. Use the sandbox command (**Settings → Runners**), a dedicated machine or user for self-hosted runners, and `LOCAL_RUNNER=false` where the server must stay clean.
+- Release notes are drafted from the work items by the server, not written by an agent; edit them as a doc.
 - Builds go to GitHub repositories only; Bitbucket sources can still be read and reviewed, not built in.
 - A runner runs one job at a time; start more runners for parallel slices. Jobs nobody picks up in 30 minutes, or that run over 2 hours, are marked failed.
 - A self-hosted, Actions or webhook runner receives the repository's push token and, for the builtin harness, the provider key. Treat it like a CI machine.

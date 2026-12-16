@@ -22,7 +22,7 @@ export function ProfilePage() {
         <PageHeader title={me.data?.user?.name} subtitle={me.data?.user?.email + (me.data?.user?.is_admin ? ' · instance admin' : '')} />
         <section className="card p-4 sm:p-5">
           <h2 className="mb-1 flex items-center gap-2 font-semibold"><KeyRound size={16} />API tokens for harnesses</h2>
-          <p className="mb-4 text-sm text-stone-600">Claude Code, GitHub Copilot, Codex or CI connect to Helion over MCP with a personal token. They act as you, with your project permissions. Agents can read tickets and write artifacts, but cannot decide gates.</p>
+          <p className="mb-4 text-sm text-stone-600">Claude Code, GitHub Copilot, Codex, scripts or CI connect to Helion with a personal token: over MCP, or without MCP through the helion CLI and the REST API (/api/v1). They act as you, with your project permissions. Agents can read tickets and write artifacts, but cannot decide gates.</p>
           <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); create.mutate(); }}>
             <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Token name" />
             <button className="btn btn-primary shrink-0">Create token</button>
@@ -34,6 +34,10 @@ export function ProfilePage() {
               <code className="block break-all rounded bg-white p-2 text-xs">{fresh}</code>
               <p className="font-medium">Claude Code</p>
               <CopyBlock text={`claude mcp add --transport http helion ${url} --header "Authorization: Bearer ${fresh}"`} />
+              <p className="font-medium">helion CLI (no MCP needed)</p>
+              <CopyBlock text={`curl -fsSL ${location.origin}/cli.mjs -o ~/.local/bin/helion.mjs && alias helion="node ~/.local/bin/helion.mjs"\nhelion login --url ${location.origin} --token ${fresh}`} />
+              <p className="font-medium">REST API</p>
+              <CopyBlock text={`curl -H "Authorization: Bearer ${fresh}" ${location.origin}/api/v1/projects`} />
               <p className="font-medium">VS Code / Copilot (.vscode/mcp.json)</p>
               <CopyBlock text={JSON.stringify({ servers: { helion: { type: 'http', url, headers: { Authorization: `Bearer ${fresh}` } } } }, null, 2)} />
             </div>

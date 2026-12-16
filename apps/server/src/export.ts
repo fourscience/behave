@@ -3,7 +3,7 @@
 // agents, glossary, ADRs and work items. Mirrors toolkit/scripts/sync_agents.py.
 import { sql } from './db.ts';
 import { listLibrary, parseFrontmatter } from './library.ts';
-import { listRoles } from './roles.ts';
+import { listRoles, roleCardFile } from './roles.ts';
 
 const CLAUDE_TOOLS: Record<string, string[]> = { read: ['Read'], search: ['Grep', 'Glob'], edit: ['Edit', 'Write'], execute: ['Bash'], agent: [] };
 const yamlStr = (s: string) => '"' + s.replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"';
@@ -37,17 +37,14 @@ export async function exportFiles(projectId: string, opts: { workItems?: boolean
       files[`.helion/flows/${it.name}.json`] = it.content;
       const doc = String(it.meta.doc ?? '');
       if (doc) for (const dir of ['skills', '.claude/skills', '.github/skills']) files[`${dir}/${it.name}/SKILL.md`] = doc;
-    } else if (it.type === 'role') {
-      files[`roles/${it.name}.md`] = it.content;
     } else if (it.type === 'prompt') {
       if (it.name === 'house-rules') files['AGENTS.md'] = it.content.replaceAll('`PROJECT.md`', '`docs/METHOD.md`');
       if (it.name === 'roles-matrix') files['roles/README.md'] = it.content;
       if (it.name === 'method') files['docs/METHOD.md'] = it.content;
     }
   }
-  // Project roles: a role without its own guide in the library gets one from its description.
-  for (const r of await listRoles(projectId))
-    files[`roles/${r.key}.md`] ??= `# ${r.name} (${r.label})\n\n${r.description || 'A role defined in Helion for this project.'}\n`;
+  // Project roles: one card file per role, in the same format as toolkit/roles (frontmatter + card).
+  for (const r of await listRoles(projectId)) files[`roles/${r.key}.md`] = roleCardFile(r);
   files['CLAUDE.md'] = '@AGENTS.md\n';
   const docs = await sql`
     select a.path, a.content, w.number, w.slug from artifacts a left join work_items w on w.id = a.work_item_id

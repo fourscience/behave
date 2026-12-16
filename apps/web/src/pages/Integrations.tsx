@@ -103,7 +103,7 @@ export function IntegrationsPage() {
         <p className="text-sm text-stone-600">Two ways to connect, best used together:</p>
         <ol className="list-decimal space-y-2 pl-5 text-sm text-stone-700">
           <li><b>Install the way of working in each repo.</b> Skills go to <code>.claude/skills</code> and <code>.github/skills</code>; agents go to <code>.claude/agents</code> and <code>.github/agents</code>; <code>AGENTS.md</code>, <code>CLAUDE.md</code>, the glossary, ADRs and work item artifacts go in too.</li>
-          <li><b>Connect the live workspace over MCP.</b> Harnesses pull tickets, read every source here (<code>list_sources</code>, <code>read_source</code>, <code>search_source</code>) and write build notes back with your permissions. Create a token on <Link className="underline" to="/profile">your profile</Link>.</li>
+          <li><b>Connect the live workspace</b>, over MCP or without it. Harnesses pull tickets, read every source here and write build notes back with your permissions, through the MCP server, the <code>helion</code> CLI or the REST API (<code>/api/v1</code>): the same operations and rules either way, for teams where MCP is not allowed. Create a token on <Link className="underline" to="/profile">your profile</Link>.</li>
         </ol>
         <div className="flex flex-wrap items-center gap-2">
           <a className="btn" href={`/api/projects/${key}/export.zip`}><Download size={14} />Download repo files ({files.data?.length ?? '…'})</a>
@@ -112,7 +112,10 @@ export function IntegrationsPage() {
         </div>
         {sync.data && <p className="text-sm text-emerald-700">Opened: <a className="underline" href={sync.data.url} target="_blank" rel="noreferrer">{sync.data.url}</a></p>}
         <ErrorText error={sync.error} />
+        <p className="text-xs text-stone-500">MCP:</p>
         <CopyBlock text={`claude mcp add --transport http helion ${location.origin}/mcp --header "Authorization: Bearer <your hln_ token>"`} />
+        <p className="text-xs text-stone-500">No MCP: the CLI (Node 20+), then for example <code>helion session {key}-12 --harness claude</code> in the repository.</p>
+        <CopyBlock text={`curl -fsSL ${location.origin}/cli.mjs -o ~/.local/bin/helion.mjs && alias helion="node ~/.local/bin/helion.mjs"\nhelion login --url ${location.origin} --token <your hln_ token>`} />
         <details className="text-xs text-stone-500"><summary className="cursor-pointer">Files in the export</summary><pre className="mt-2 max-h-60 overflow-auto rounded bg-stone-50 p-2">{files.data?.join('\n')}</pre></details>
       </section>
     </div>

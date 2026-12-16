@@ -12,6 +12,7 @@ import { httpError } from './auth.ts';
 import { logActivity } from './activity.ts';
 import { resolvePath } from './artifacts.ts';
 import { iterate, recompute, type WorkItem } from './workitems.ts';
+import { commitOnBet } from './growth.ts';
 
 export type GateCheck = { rule: 'read' | 'review' | 'peer'; ok: boolean; message: string };
 
@@ -92,6 +93,7 @@ export async function signGate(input: {
     summary: `${input.decision === 'approve' ? 'approved' : 'rejected'} ${step.title} on #${w.number} as ${input.role.toUpperCase()}${failing.length && input.overrideReason ? ' (override: ' + input.overrideReason + ')' : ''}`,
     detail: { checks, comment: input.comment, status },
   });
+  if (status === 'approved') await commitOnBet(w, g.key, input.userId);
   await recompute(w.id);
   // A rejection while verifying sends the work back to build: noon is a loop.
   if (status === 'rejected' && step.stage === 'verify') {

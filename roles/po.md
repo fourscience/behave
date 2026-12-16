@@ -1,3 +1,12 @@
+---
+key: po
+label: PO
+name: Product Owner
+color: amber
+preset: true
+order: 0
+description: Owns the why and the bet. Signs G1 Bet, G2 Ready and G5 Outcome.
+---
 # Product Owner
 
 **You bring:** the problem, the user, the business goal, constraints, and the money and time you are willing to spend.

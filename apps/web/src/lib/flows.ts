@@ -10,7 +10,8 @@ export function useLibrary(type?: string) {
 
 export function useFlows() {
   const lib = useLibrary('flow');
-  const flows: Flow[] = (lib.data ?? []).map((f) => JSON.parse(f.content));
+  // effective: the flow as the project runs it, with its roles' rules applied.
+  const flows: Flow[] = (lib.data ?? []).map((f) => JSON.parse(f.effective ?? f.content));
   const order = ['flow-lite', 'flow-feature', 'flow-bug', 'flow-migrate', 'flow-risky-release', 'flow-spike'];
   flows.sort((a, b) => (order.indexOf(a.key) + 99) % 100 - (order.indexOf(b.key) + 99) % 100);
   return { flows, byKey: Object.fromEntries(flows.map((f) => [f.key, f])) as Record<string, Flow>, isLoading: lib.isLoading };

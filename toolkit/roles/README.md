@@ -2,6 +2,8 @@
 
 Everyone follows the same chain of artifacts and the same five gates. What differs by role is what you bring in, which skills you use, and what you hand over. Agents help every role; the gate owner is always a human.
 
+Each card here is the single definition of its role. Its frontmatter (key, label, name, color, description) is what Helion shows, and its rules (`signs`, `may-sign`, `owns-stages`, `produces`, `flows`) put the role into flows: for example, the architect co-signs G2 and writes `architecture.md` while specifying. The six columns below are the preset; the other cards (lead, architect, sec, ops, data, legal, stake) are added per project.
+
 ## The shared chain
 `brief` -> `research` -> `examples` + `ux` -> `spec` -> `slices` + `forecast` -> `test-plan` -> code -> `review/` -> `rollout` -> `outcome` -> `retro`
 

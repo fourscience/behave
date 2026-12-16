@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { NavLink, Route, Routes, useLocation, Navigate } from 'react-router';
-import { LayoutDashboard, KanbanSquare, FileText, ShieldCheck, Bot, Library, Plug, Users, Activity, Settings, ListTree } from 'lucide-react';
+import { LayoutDashboard, KanbanSquare, FileText, ShieldCheck, Bot, Library, Plug, Users, Activity, Settings, ListTree, Package } from 'lucide-react';
 import { useProject, usePresence } from '../lib/hooks.ts';
 import { rt } from '../lib/realtime.ts';
 import { TopBar } from '../components/TopBar.tsx';
@@ -17,11 +17,13 @@ import { MembersPage } from './Members.tsx';
 import { ActivityPage } from './ActivityPage.tsx';
 import { SettingsPage } from './Settings.tsx';
 import { MapPage } from './Map.tsx';
+import { ReleasesPage } from './Releases.tsx';
 
 const NAV = [
   { to: '', label: 'Overview', icon: LayoutDashboard, end: true },
   { to: 'map', label: 'Map', icon: ListTree },
   { to: 'board', label: 'Board', icon: KanbanSquare },
+  { to: 'releases', label: 'Releases', icon: Package },
   { to: 'docs', label: 'Docs', icon: FileText },
   { to: 'reviews', label: 'Reviews & gates', icon: ShieldCheck },
   { to: 'agents', label: 'Agents', icon: Bot },
@@ -74,6 +76,7 @@ export function ProjectLayout() {
             <Route path="board" element={<BoardPage />} />
             <Route path="map" element={<MapPage />} />
             <Route path="w/:num" element={<WorkItemPage />} />
+            <Route path="releases" element={<ReleasesPage />} />
             <Route path="docs" element={<DocsPage />} />
             <Route path="reviews" element={<ReviewsPage />} />
             <Route path="agents" element={<AgentsPage />} />

@@ -4,8 +4,11 @@ import { z } from 'zod';
 import { sql } from '../db.ts';
 import { httpError, projectIdFromKey, requireProject } from '../auth.ts';
 import { HARNESS_INFO } from '../runners/jobs.ts';
-import { AGENTS, PHASES, ROLE_PRESET, STAGES, GATES, LEVELS, LEVEL_KEYS, type Level } from '../domain.ts';
+import { AGENTS, PHASES, STAGES, GATES, LEVELS, LEVEL_KEYS, type Level } from '../domain.ts';
 import { getFlow } from '../library.ts';
+import { presetRoles } from '../roles.ts';
+import { releaseId } from '../releases.ts';
+import { MATURITY, cut, grow, revive, startProof } from '../growth.ts';
 import { ancestors, reparent, createSlices, createWorkItem, getWorkItem, iterate, moveToStage, recompute, setStepStatus } from '../workitems.ts';
 import { gateChecks, gatesForItem, signGate } from '../gates.ts';
 import { CONTEXT_POLICY, startRun } from '../agents/runner.ts';
@@ -20,7 +23,7 @@ export async function loadItem(req: FastifyRequest, id: string, min: 'viewer' | 
 }
 
 export function workRoutes(app: FastifyInstance) {
-  app.get('/api/meta', async () => ({ levels: LEVELS, rolePreset: ROLE_PRESET, agents: AGENTS, phases: PHASES, stages: STAGES, gates: GATES, contextPolicy: CONTEXT_POLICY, harnesses: HARNESS_INFO }));
+  app.get('/api/meta', async () => ({ levels: LEVELS, rolePreset: presetRoles(), agents: AGENTS, phases: PHASES, stages: STAGES, gates: GATES, contextPolicy: CONTEXT_POLICY, harnesses: HARNESS_INFO }));
 
   app.get('/api/projects/:key/work-items', async (req) => {
     const id = await projectIdFromKey((req.params as { key: string }).key);
@@ -33,7 +36,10 @@ export function workRoutes(app: FastifyInstance) {
         (select json_agg(json_build_object('step_id', g.step_id, 'gate_key', g.gate_key, 'status', g.status)) from gates g where g.work_item_id = w.id) as gates,
         (select s.step_id from work_item_steps s where s.work_item_id = w.id and s.status = 'active' limit 1) as active_step,
         (select json_agg(json_build_object('kind', l.kind, 'external_id', l.external_id, 'url', l.url, 'state', l.state)) from external_links l where l.work_item_id = w.id) as links,
-        (select count(*)::int from agent_runs r where r.work_item_id = w.id and r.status = 'running') as running
+        (select count(*)::int from agent_runs r where r.work_item_id = w.id and r.status = 'running') as running,
+        (select version from releases x where x.id = w.found_in) as found_in_version,
+        (select version from releases x where x.id = w.fixed_in) as fixed_in_version,
+        (select version from releases x where x.id = w.shipped_in) as shipped_in_version
       from work_items w left join users u on u.id = w.assignee_id left join work_items p on p.id = w.parent_id
       where w.project_id = ${id}
         ${q.status === 'all' ? sql`` : q.status ? sql`and w.status = ${q.status}` : sql`and w.status <> 'dropped'`}
@@ -51,9 +57,10 @@ export function workRoutes(app: FastifyInstance) {
       parent_id: z.string().uuid().nullish(),
       level: z.enum(LEVEL_KEYS as [Level, ...Level[]]).optional(),
       areas: z.array(z.string()).default([]),
+      maturity: z.enum(MATURITY).optional(),
     }).parse(req.body);
     await assertAreas(pid, body.areas);
-    const w = await createWorkItem({ projectId: pid, userId: user.id, title: body.title, summary: body.summary, flowKey: body.flow_key, tier: body.tier, parentId: body.parent_id, level: body.level });
+    const w = await createWorkItem({ projectId: pid, userId: user.id, title: body.title, summary: body.summary, flowKey: body.flow_key, tier: body.tier, parentId: body.parent_id, level: body.level, maturity: body.maturity });
     if (body.areas.length) await sql`update work_items set areas = ${body.areas} where id = ${w.id}`;
     return { ...w, areas: body.areas };
   });
@@ -80,7 +87,9 @@ export function workRoutes(app: FastifyInstance) {
     const sources = await sql`select id, kind, name, purposes from integrations where project_id = ${w.project_id} order by kind, name`;
     const [project] = await sql`select key, name from projects where id = ${w.project_id}`;
     const [assignee] = w.assignee_id ? await sql`select id, name from users where id = ${w.assignee_id}` : [null];
-    return { ...w, project, assignee, flow, steps, gates: await gatesForItem(w.id), artifacts, children, parent, ancestors: await ancestors(w), links, inherited_refs: inherited, sources, effective_areas: await effectiveAreas(w), me: member };
+    const rel = async (rid: string | null) => (rid ? (await sql`select version, status from releases where id = ${rid}`)[0] ?? null : null);
+    const releases = { found_in: await rel(w.found_in), fixed_in: await rel(w.fixed_in), shipped_in: await rel(w.shipped_in) };
+    return { ...w, releases, project, assignee, flow, steps, gates: await gatesForItem(w.id), artifacts, children, parent, ancestors: await ancestors(w), links, inherited_refs: inherited, sources, effective_areas: await effectiveAreas(w), me: member };
   });
 
   app.patch('/api/work-items/:id', async (req) => {
@@ -94,15 +103,24 @@ export function workRoutes(app: FastifyInstance) {
       position: z.number().optional(),
       parent_id: z.string().uuid().nullable().optional(),
       areas: z.array(z.string()).optional(),
+      // Releases by version ("1.4.0"); null clears.
+      found_in: z.string().nullable().optional(),
+      fixed_in: z.string().nullable().optional(),
+      shipped_in: z.string().nullable().optional(),
     }).parse(req.body);
     if (body.areas) await assertAreas(w.project_id, body.areas);
+    const found = await releaseId(w.project_id, body.found_in);
+    const fixed = await releaseId(w.project_id, body.fixed_in);
+    const shipped = await releaseId(w.project_id, body.shipped_in);
     if (body.status === 'done' && w.level !== 'spark') throw httpError(400, 'Only sparks are ticked done; everything else finishes through its flow or its children');
     if (body.parent_id !== undefined) await reparent(w, body.parent_id, user.id);
     await sql`
       update work_items set title = coalesce(${body.title ?? null}, title), summary = coalesce(${body.summary ?? null}, summary),
         assignee_id = ${body.assignee_id === undefined ? sql`assignee_id` : body.assignee_id},
         tier = coalesce(${body.tier ?? null}, tier), status = coalesce(${body.status ?? null}, status),
-        position = coalesce(${body.position ?? null}, position), areas = coalesce(${body.areas ?? null}, areas), updated_at = now()
+        position = coalesce(${body.position ?? null}, position), areas = coalesce(${body.areas ?? null}, areas),
+        found_in = ${found === undefined ? sql`found_in` : found}, fixed_in = ${fixed === undefined ? sql`fixed_in` : fixed},
+        shipped_in = ${shipped === undefined ? sql`shipped_in` : shipped}, updated_at = now()
       where id = ${w.id}`;
     if (body.status) await recompute(w.id);
     const changed = Object.keys(body).filter((k) => k !== 'position' && k !== 'parent_id');
@@ -126,6 +144,27 @@ export function workRoutes(app: FastifyInstance) {
     const { w, user } = await loadItem(req, (req.params as { id: string }).id, 'editor');
     const { stage } = z.object({ stage: z.string() }).parse(req.body);
     return moveToStage(w, await getFlow(w.project_id, w.flow_key), stage, user.id);
+  });
+
+  // Ideas grow: idea -> proof -> committed, proofs of concept under an idea, and cut with a reason.
+  app.post('/api/work-items/:id/grow', async (req) => {
+    const { w, user } = await loadItem(req, (req.params as { id: string }).id, 'editor');
+    const { to } = z.object({ to: z.enum(MATURITY) }).parse(req.body);
+    return grow(w, to, user.id);
+  });
+  app.post('/api/work-items/:id/proofs', async (req) => {
+    const { w, user } = await loadItem(req, (req.params as { id: string }).id, 'editor');
+    const body = z.object({ title: z.string().trim().min(1).max(200), summary: z.string().optional() }).parse(req.body);
+    return startProof(w, body, user.id);
+  });
+  app.post('/api/work-items/:id/cut', async (req) => {
+    const { w, user } = await loadItem(req, (req.params as { id: string }).id, 'editor');
+    const { reason } = z.object({ reason: z.string().trim().min(3, 'Say why it is cut: the reason is what we keep') }).parse(req.body);
+    return cut(w, reason, user.id);
+  });
+  app.post('/api/work-items/:id/revive', async (req) => {
+    const { w, user } = await loadItem(req, (req.params as { id: string }).id, 'editor');
+    return revive(w, user.id);
   });
 
   // Noon loop: send the work back from verify to build with a reason everyone (and the builder) can read.

@@ -88,7 +88,11 @@ export function runnerRoutes(app: FastifyInstance) {
 
   /** The token is shown once, with what to run or configure. */
   function setup(kind: string, url: string, token: string, cfg: Record<string, string>) {
-    if (kind === 'self_hosted') return { command: `curl -fsSL ${url}/runner.mjs -o helion-runner.mjs\nexport HELION_URL=${url} HELION_RUNNER_TOKEN=${token}\nnode helion-runner.mjs` };
+    if (kind === 'self_hosted') return {
+      command: `curl -fsSL ${url}/runner.mjs -o helion-runner.mjs\nexport HELION_URL=${url} HELION_RUNNER_TOKEN=${token}\nnode helion-runner.mjs`,
+      // The same runner in a container: every job's checkout and harness stay inside it, away from the host.
+      sandbox: `docker run -d --name helion-runner --restart unless-stopped \\\n  -e HELION_URL=${url} -e HELION_RUNNER_TOKEN=${token} -e ANTHROPIC_API_KEY -e CLAUDE_CODE_OAUTH_TOKEN \\\n  node:22 sh -c 'npm i -g @anthropic-ai/claude-code && curl -fsSL ${url}/runner.mjs -o /runner.mjs && node /runner.mjs'`,
+    };
     if (kind === 'github_actions') return { workflow_path: `.github/workflows/${cfg.workflow || 'helion.yml'}`, workflow: workflowYaml(), secrets: { HELION_URL: url, HELION_RUNNER_TOKEN: token } };
     return { webhook: `Helion POSTs {"job_id", "helion_url"} to ${cfg.url}. Your service then runs, with HELION_URL=${url} and HELION_RUNNER_TOKEN set: node helion-runner.mjs --job <job_id>` };
   }

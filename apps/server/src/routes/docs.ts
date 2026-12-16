@@ -7,7 +7,7 @@ import { getOrCreateArtifact, snapshot, writeVersion, type Artifact } from '../a
 import { openDocText } from '../collab.ts';
 import { publish } from '../hub.ts';
 import { logActivity } from '../activity.ts';
-import { assertRoles, flowRoleUses } from '../roles.ts';
+import { applyRoleRules, assertRoles, flowRoleUses, listRoles } from '../roles.ts';
 import { getLibraryItem, listLibrary, parseFrontmatter, type LibraryType } from '../library.ts';
 import { exportFiles } from '../export.ts';
 import { encrypt } from '../crypto.ts';
@@ -126,7 +126,13 @@ export function docRoutes(app: FastifyInstance) {
     const pid = await projectIdFromKey((req.params as { key: string }).key);
     await requireProject(req, pid);
     const items = await listLibrary(pid, (req.query as { type?: LibraryType }).type);
-    return items.map((it) => ({ ...it, meta: { ...it.meta, ...parseFrontmatter(it.content).meta } }));
+    const roles = items.some((it) => it.type === 'flow') ? await listRoles(pid) : [];
+    return items.map((it) => {
+      const out = { ...it, meta: { ...it.meta, ...parseFrontmatter(it.content).meta } };
+      if (it.type !== 'flow') return out;
+      // effective: the flow as the project runs it, with its roles' rules applied. content stays the editable flow.
+      try { return { ...out, effective: JSON.stringify(applyRoleRules(JSON.parse(it.content), roles)) }; } catch { return out; }
+    });
   });
 
   app.put('/api/projects/:key/library/:type/:name', async (req) => {
@@ -134,6 +140,7 @@ export function docRoutes(app: FastifyInstance) {
     const pid = await projectIdFromKey(key);
     const { user } = await requireProject(req, pid, 'admin');
     if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(name)) throw httpError(400, 'Name: lowercase kebab-case, max 64 characters');
+    if (!['skill', 'agent', 'flow', 'prompt'].includes(type)) throw httpError(400, type === 'role' ? 'Roles are edited under People & roles: card, rules and all' : `Unknown type ${type}`);
     const body = z.object({ content: z.string().min(1), description: z.string().optional() }).parse(req.body);
     let description = body.description ?? '';
     const meta: Record<string, unknown> = {};

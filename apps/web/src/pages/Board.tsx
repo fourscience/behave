@@ -8,6 +8,8 @@ import { useMeta, useProject, useProjectKey } from '../lib/hooks.ts';
 import { useFlows } from '../lib/flows.ts';
 import { Avatar, PHASE_STYLE, ErrorText } from '../components/ui.tsx';
 import { IterateModal } from '../components/Iterate.tsx';
+import { MaturityChip } from '../components/Growth.tsx';
+import { useReleases } from './Releases.tsx';
 import { LevelChip } from '../components/Level.tsx';
 import { buildTree, chain, LEVEL_ORDER, LEVEL_STYLE } from '../lib/hierarchy.ts';
 import { NewWorkItem } from '../components/NewWorkItem.tsx';
@@ -28,6 +30,8 @@ export function BoardPage() {
   const [levels, setLevels] = useState<LevelKey[]>(['ray', 'slice']);
   const [within, setWithin] = useState('');
   const [flow, setFlow] = useState('');
+  const [release, setRelease] = useState('');
+  const releases = useReleases();
   const [error, setError] = useState<unknown>(null);
   const [over, setOver] = useState<string | null>(null);
   const [iterating, setIterating] = useState<WorkItemRow | null>(null);
@@ -38,7 +42,7 @@ export function BoardPage() {
   });
   const tree = useMemo(() => buildTree(items.data ?? []), [items.data]);
   const visible = useMemo(() => (items.data ?? []).filter((w) =>
-    levels.includes(w.level) && (!flow || w.flow_key === flow) && (!within || chain(w, tree.byId).some((a) => a.id === within))), [items.data, levels, flow, within, tree]);
+    levels.includes(w.level) && (!flow || w.flow_key === flow) && (!release || [w.fixed_in_version, w.shipped_in_version, w.found_in_version].includes(release)) && (!within || chain(w, tree.byId).some((a) => a.id === within))), [items.data, levels, flow, within, tree, release]);
   const containers = (items.data ?? []).filter((w) => (w.level === 'horizon' || w.level === 'arc') && w.status !== 'done');
   const canEdit = project.data?.me.access !== 'viewer';
 
@@ -54,6 +58,10 @@ export function BoardPage() {
           <option value="">Everything</option>
           {containers.map((c) => <option key={c.id} value={c.id}>{LEVEL_STYLE[c.level].label}: {c.title}</option>)}
         </select>
+        {!!releases.data?.length && <select className="input w-auto" value={release} onChange={(e) => setRelease(e.target.value)} aria-label="Only work in a release">
+          <option value="">Any release</option>
+          {releases.data.map((r) => <option key={r.id} value={r.version}>{key}@{r.version}</option>)}
+        </select>}
         <span className="flex flex-wrap gap-1" role="group" aria-label="Levels shown">
           {LEVEL_ORDER.map((l) => (
             <button key={l} type="button" onClick={() => setLevels(levels.includes(l) ? levels.filter((x) => x !== l) : [...levels, l])}
@@ -125,6 +133,7 @@ function Card({ w, projectKey, flowName, draggable, why }: { w: WorkItemRow; pro
       {why && <div className="mt-0.5 flex items-center gap-1 truncate text-[11px] text-stone-500"><LevelChip level={why.level} short /><span className="truncate">{why.title}</span></div>}
       <div className="mt-2 flex flex-wrap items-center gap-1">
         <LevelChip level={w.level} short />
+        <MaturityChip maturity={w.maturity} />
         {flowName && <span className="chip bg-stone-100 text-stone-600">{flowName}</span>}
         {w.parent_number && w.level !== 'ray' && <span className="chip bg-stone-100 text-stone-500">in {w.parent_number}</span>}
         {w.children > 0 && <span className="chip bg-stone-100 text-stone-600"><Layers size={10} />{w.children_done}/{w.children}</span>}

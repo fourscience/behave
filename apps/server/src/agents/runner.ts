@@ -7,7 +7,7 @@ import { sql } from '../db.ts';
 import { publish } from '../hub.ts';
 import { logActivity } from '../activity.ts';
 import { httpError } from '../auth.ts';
-import { getLibraryItem, parseFrontmatter, skillBody } from '../library.ts';
+import { getFlow, getLibraryItem, parseFrontmatter, skillBody } from '../library.ts';
 import { SKILL_ARTIFACT, type AgentName, type FlowStep } from '../domain.ts';
 import { getOrCreateArtifact, resolvePath, writeVersion } from '../artifacts.ts';
 import { generate, modelFor, type ChatTurn, type ProviderRow, type Tier } from './providers.ts';
@@ -138,8 +138,7 @@ export async function startRun(input: StartRun) {
   const w = input.workItemId ? await getWorkItem(input.workItemId) : null;
   let step: FlowStep | undefined;
   if (w && input.stepId) {
-    const flowItem = await getLibraryItem(w.project_id, 'flow', w.flow_key);
-    step = (JSON.parse(flowItem.content).steps as FlowStep[]).find((s) => s.id === input.stepId);
+    step = (await getFlow(w.project_id, w.flow_key)).steps.find((s) => s.id === input.stepId);
     if (!step) throw httpError(400, 'Unknown step');
   }
   const agent = (step?.agent ?? input.agent) as AgentName;

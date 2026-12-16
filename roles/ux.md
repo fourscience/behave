@@ -1,3 +1,12 @@
+---
+key: ux
+label: UX
+name: UX designer
+color: fuchsia
+preset: true
+order: 3
+description: Owns the flows and every state a user can see.
+---
 # UX / Design
 
 **You bring:** research, user behavior, flows, designs, content and accessibility needs.

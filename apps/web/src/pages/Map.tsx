@@ -10,6 +10,10 @@ import type { LevelKey, WorkItemRow } from '../lib/types.ts';
 import { Avatar, Empty, PageHeader, PHASE_STYLE, Spinner, StageBadge, STAGE_PHASE, Tabs } from '../components/ui.tsx';
 import { LevelChip, RollupBar } from '../components/Level.tsx';
 import { NewWorkItem } from '../components/NewWorkItem.tsx';
+import { MaturityChip } from '../components/Growth.tsx';
+import { useQuery } from '@tanstack/react-query';
+import { Scissors } from 'lucide-react';
+import { api } from '../lib/api.ts';
 
 type View = 'down' | 'up';
 
@@ -19,6 +23,8 @@ export function MapPage() {
   const items = useItems();
   const [view, setView] = useState<View>('down');
   const [hideDone, setHideDone] = useState(true);
+  const [showCut, setShowCut] = useState(false);
+  const cut = useQuery({ queryKey: ['items', key, 'cut'], queryFn: () => api<WorkItemRow[]>(`/api/projects/${key}/work-items?status=dropped`), enabled: showCut });
   const [depth, setDepth] = useState<LevelKey>('slice');
   const [adding, setAdding] = useState<{ parentId?: string; level: LevelKey } | null>(null);
   const tree = useMemo(() => buildTree(items.data ?? []), [items.data]);
@@ -33,6 +39,7 @@ export function MapPage() {
       <div className="mb-3 flex flex-wrap items-center gap-4">
         <div className="w-64"><Tabs<View> value={view} onChange={setView} tabs={[{ id: 'down', label: 'Top-down' }, { id: 'up', label: 'Bottom-up' }]} /></div>
         <label className="flex items-center gap-1.5 text-sm"><input type="checkbox" checked={hideDone} onChange={(e) => setHideDone(e.target.checked)} />Hide done</label>
+        <label className="flex items-center gap-1.5 text-sm"><input type="checkbox" checked={showCut} onChange={(e) => setShowCut(e.target.checked)} />Show cut</label>
         {view === 'down' && (
           <label className="flex items-center gap-1.5 text-sm">Show down to
             <select className="input w-auto py-1 text-sm" value={depth} onChange={(e) => setDepth(e.target.value as LevelKey)}>
@@ -47,6 +54,21 @@ export function MapPage() {
       {view === 'down'
         ? <TopDown roots={tree.roots} hideDone={hideDone} depth={depth} projectKey={key} onAdd={canEdit ? setAdding : undefined} />
         : <BottomUp items={items.data ?? []} byId={tree.byId} hideDone={hideDone} projectKey={key} />}
+      {showCut && (
+        <section className="mt-6">
+          <h3 className="mb-1 flex items-center gap-1 text-xs font-semibold uppercase tracking-wider text-stone-500"><Scissors size={13} />Cut · {cut.data?.length ?? 0}</h3>
+          <div className="card divide-y divide-stone-100">
+            {!cut.data?.length && <p className="p-3 text-sm text-stone-500">Nothing has been cut.</p>}
+            {cut.data?.map((w) => (
+              <div key={w.id} className="flex flex-wrap items-center gap-2 px-3 py-1.5 text-sm">
+                <LevelChip level={w.level} short /><MaturityChip maturity={w.maturity} />
+                <Link to={`/p/${key}/w/${w.number}`} className="text-stone-500 line-through hover:underline"><span className="mr-1.5 font-mono text-[11px]">{key}-{w.number}</span>{w.title}</Link>
+                <span className="ml-auto text-xs text-stone-600">{w.cut_reason ?? 'no reason recorded'}</span>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
       {adding && <NewWorkItem onClose={() => setAdding(null)} parentId={adding.parentId} level={adding.level} />}
     </div>
   );
@@ -84,6 +106,7 @@ function Row({ n, indent, visible, projectKey, onAdd }: { n: Node; indent: numbe
         </button>
         <span className="sm:hidden"><LevelChip level={n.level} short /></span>
         <span className="hidden sm:inline-flex"><LevelChip level={n.level} short={indent > 0} /></span>
+        <MaturityChip maturity={n.maturity} />
         <Link to={`/p/${projectKey}/w/${n.number}`} className={`line-clamp-2 min-w-0 flex-1 hover:underline sm:line-clamp-none sm:truncate ${n.status === 'done' ? 'text-stone-400 line-through' : ''} ${n.level === 'horizon' ? 'font-semibold' : ''}`}>
           <span className="mr-1.5 hidden font-mono text-[11px] text-stone-400 sm:inline">{projectKey}-{n.number}</span>{n.title}
         </Link>

@@ -1,3 +1,12 @@
+---
+key: ba
+label: BA
+name: Business Analyst
+color: teal
+preset: true
+order: 2
+description: Turns the problem into rules, examples and a spec.
+---
 # Business Analyst
 
 **You bring:** business rules, processes, regulations, edge cases, and the vocabulary of the business.

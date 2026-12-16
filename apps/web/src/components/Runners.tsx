@@ -212,12 +212,13 @@ function AddRunner({ sources, onClose, onCreated }: { sources: Source[]; onClose
 }
 
 function RunnerSetup({ r, onClose }: { r: { name: string; token: string; setup: Record<string, unknown> }; onClose: () => void }) {
-  const s = r.setup as { command?: string; workflow?: string; workflow_path?: string; secrets?: Record<string, string>; webhook?: string };
+  const s = r.setup as { command?: string; sandbox?: string; workflow?: string; workflow_path?: string; secrets?: Record<string, string>; webhook?: string };
   return (
     <Modal title={`Set up ${r.name}`} onClose={onClose} wide>
       <div className="space-y-3 text-sm">
         <p className="rounded bg-amber-50 p-2 text-amber-800">The token is shown once. Anyone with it can claim this project's build jobs, which carry a push token for the repository.</p>
         {s.command && <><p>On the machine (Node 20+ and git; plus the CLIs of the harnesses you want, signed in):</p><CopyBlock text={s.command} /></>}
+        {s.sandbox && <><p>Or as a sandbox: the runner in a container, so jobs never touch the host (swap the npm package and logins for Codex or Copilot):</p><CopyBlock text={s.sandbox} /></>}
         {s.workflow && (
           <>
             <p>Add these repository secrets, plus the logins of your harnesses (e.g. CLAUDE_CODE_OAUTH_TOKEN from <span className="font-mono">claude setup-token</span>):</p>

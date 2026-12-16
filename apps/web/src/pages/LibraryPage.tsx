@@ -9,12 +9,11 @@ import { useLibrary } from '../lib/flows.ts';
 import { ErrorText, Markdown, PageHeader, RoleChip, Tabs } from '../components/ui.tsx';
 import type { Flow, LibraryItem } from '../lib/types.ts';
 
-type T = 'skill' | 'agent' | 'flow' | 'role' | 'prompt';
+type T = 'skill' | 'agent' | 'flow' | 'prompt';
 const TEMPLATES: Record<T, (n: string) => string> = {
   skill: (n) => `---\nname: ${n}\ndescription: What it does, and exactly when to use it (trigger phrases). Say when not to use it.\n---\n# ${n}\n\nLineage: where this comes from.\n\n## Steps\n1. …\n\n## Output\n\`artifact.md\`\n\n## Done when\n…\n\n## Guards against\n…\n`,
   agent: (n) => `---\nname: ${n}\ndescription: Why this context boundary exists and when to use it.\ntools: [read, search]\ntier: mid\nclaude_model: sonnet\ntargets: [claude, copilot]\n---\nYou are the ${n}.\n`,
   flow: (n) => JSON.stringify({ key: n, name: n, tier: 'lite', when: 'When to use this flow', steps: [{ id: 'ticket', stage: 'build', title: 'Ticket', kind: 'doc', owners: ['dev'], artifact: 'ticket.md' }, { id: 'g3', stage: 'build', title: 'G3 Merge', kind: 'gate', owners: ['dev'], gate: { key: 'G3', signers: ['dev'], evidence: ['ticket.md'] } }] }, null, 2),
-  role: (n) => `# ${n}\n\n**You bring:** …\n\n**Your skills:** …\n\n**You hand over:** …\n\n**Gates you own:** …\n`,
   prompt: () => '',
 };
 
@@ -31,8 +30,8 @@ export function LibraryPage() {
   return (
     <div className="flex h-full flex-col">
       <div className="bg-white px-4 pt-4 sm:px-6 sm:pt-5">
-        <PageHeader title="Library" subtitle="Skills, agents, flows, role cards and house rules. Built-ins come from the toolkit; customize any of them for this project, then export them to your repo for Claude Code and Copilot." />
-        <Tabs<T> value={type} onChange={(t) => setParams({ type: t })} tabs={[{ id: 'skill', label: 'Skills' }, { id: 'agent', label: 'Agents' }, { id: 'flow', label: 'Flows' }, { id: 'role', label: 'Roles' }, { id: 'prompt', label: 'House rules & prompts' }]} />
+        <PageHeader title="Library" subtitle="Skills, agents, flows and house rules. Roles (their cards and where they join the flows) live under People & roles. Built-ins come from the toolkit; customize any of them for this project, then export them to your repo for Claude Code and Copilot." />
+        <Tabs<T> value={type} onChange={(t) => setParams({ type: t })} tabs={[{ id: 'skill', label: 'Skills' }, { id: 'agent', label: 'Agents' }, { id: 'flow', label: 'Flows' }, { id: 'prompt', label: 'House rules & prompts' }]} />
       </div>
       <div className="flex min-h-0 flex-1 flex-col md:flex-row">
         <div className="max-h-40 w-full shrink-0 overflow-auto border-b border-stone-200 bg-white p-2 md:max-h-none md:w-64 md:border-b-0 md:border-r">
@@ -68,7 +67,9 @@ function Editor({ type, name, item, isAdmin, projectKey, initial }: { type: T; n
   const save = useMutation({ mutationFn: () => api(`/api/projects/${projectKey}/library/${type}/${name}`, { method: 'PUT', body: { content } }), onSuccess: inv });
   const reset = useMutation({ mutationFn: () => api(`/api/projects/${projectKey}/library/${type}/${name}`, { method: 'DELETE' }), onSuccess: inv });
   let flow: Flow | null = null;
-  if (type === 'flow') try { flow = JSON.parse(content); } catch { flow = null; }
+  // Unedited, the preview shows the flow as the project runs it: role rules (People & roles) included.
+  const ruled = type === 'flow' && content === initial && !!item?.effective && item.effective !== JSON.stringify(JSON.parse(initial));
+  if (type === 'flow') try { flow = JSON.parse(ruled ? item!.effective! : content); } catch { flow = null; }
   return (
     <div className="flex h-full flex-col">
       <div className="flex flex-wrap items-center gap-2 border-b border-stone-200 bg-white px-4 py-2">
@@ -89,7 +90,7 @@ function Editor({ type, name, item, isAdmin, projectKey, initial }: { type: T; n
       <div className="min-h-0 flex-1 overflow-auto">
         {view === 'source' ? (
           <textarea className="h-full min-h-[60vh] w-full resize-none border-0 p-4 font-mono text-[13px] outline-none" value={content} readOnly={!isAdmin} onChange={(e) => setContent(e.target.value)} spellCheck={false} aria-label="Source" />
-        ) : type === 'flow' ? (flow ? <FlowPreview flow={flow} doc={item?.meta?.doc} /> : <p className="p-4 text-rose-700">Invalid JSON</p>) : <div className="max-w-3xl p-6"><Markdown>{content.replace(/^---[\s\S]*?---\n/, '')}</Markdown></div>}
+        ) : type === 'flow' ? (flow ? <>{ruled && view === 'preview' && <p className="bg-indigo-50 px-4 py-1.5 text-xs text-indigo-900">Includes the steps, owners and signers your roles' flow rules add (People &amp; roles). The source holds the flow as written.</p>}<FlowPreview flow={flow} doc={item?.meta?.doc} /></> : <p className="p-4 text-rose-700">Invalid JSON</p>) : <div className="max-w-3xl p-6"><Markdown>{content.replace(/^---[\s\S]*?---\n/, '')}</Markdown></div>}
       </div>
     </div>
   );

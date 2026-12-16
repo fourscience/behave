@@ -1,3 +1,12 @@
+---
+key: qa
+label: QA
+name: QA
+color: violet
+preset: true
+order: 4
+description: Plans risk-based testing and co-signs G2 Ready.
+---
 # QA
 
 **You bring:** risk thinking, edge cases, the history of what broke before, and exploratory skill.

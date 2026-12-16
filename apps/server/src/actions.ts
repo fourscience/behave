@@ -39,6 +39,7 @@ export const ActionSchema = z.discriminatedUnion('do', [
     summary: z.string().max(4000).optional(),
     parent: itemRef.optional(),
     flow: z.string().trim().max(60).optional(),
+    maturity: z.enum(['idea', 'proof', 'committed']).optional(),
   }),
   z.object({
     do: z.literal('update'),
@@ -130,7 +131,7 @@ export async function actionsPrompt(projectId: string, projectKey: string, inIte
     ` {"do":"write_doc","item":"#a1","path":"arc.md","content":"# Arc: Onboarding without help\\n…","mode":"replace"}]`,
     '```',
     'Actions:',
-    `- create: a work item. level is horizon, arc, ray, slice or spark (levels only go down: horizon > arc > ray > slice > spark; any level can be skipped). parent is a work item key such as ${projectKey}-12, "#ref" of an earlier create in the same block${here}. Leave parent out for top level. flow is optional: one of ${flows.join(', ')}, or "none" for a horizon or arc that only rolls up its children. ref names the item for later actions in the block.`,
+    `- create: a work item. level is horizon, arc, ray, slice or spark (levels only go down: horizon > arc > ray > slice > spark; any level can be skipped). parent is a work item key such as ${projectKey}-12, "#ref" of an earlier create in the same block${here}. Leave parent out for top level. flow is optional: one of ${flows.join(', ')}, or "none" for a horizon or arc that only rolls up its children. ref names the item for later actions in the block. maturity "idea" marks an ambitious idea not yet bet on (it stays in sunrise until its G1 commits it); leave it out for committed work.`,
     `- update: change the title, summary or parent of a work item ("item" as above; parent "none" moves it to the top).`,
     `- write_doc: write a markdown document of a work item (item as above) as a new version, e.g. brief.md, arcs.md, rays.md, spec.md. Leave item out and start the path with "/" for a project document such as /GLOSSARY.md. mode is "append" unless you say "replace", which writes the whole document: replace only a document you can see in full here (Helion refuses otherwise). You may write to project documents only as /GLOSSARY.md or under /docs/ (e.g. /docs/adr/0003-name.md).`,
     'Rules: propose only what the human asked for or agreed to, and use the glossary terms. Keep titles short and summaries to one or two sentences. Never propose signing gates or completing steps: humans own the gates. If something is unclear, ask one question instead of proposing.',
@@ -166,7 +167,7 @@ async function applyOne(a: Action, ctx: { projectId: string; projectKey: string;
   switch (a.do) {
     case 'create': {
       const parent = a.parent ? await findItem(projectId, projectKey, a.parent, refs, home) : null;
-      const w = await createWorkItem({ projectId, userId, title: a.title, summary: a.summary ?? '', flowKey: a.flow ?? '', parentId: parent?.id ?? null, level: a.level });
+      const w = await createWorkItem({ projectId, userId, title: a.title, summary: a.summary ?? '', flowKey: a.flow ?? '', parentId: parent?.id ?? null, level: a.level, maturity: a.maturity });
       if (a.ref) refs.set(a.ref.replace(/^#/, ''), w);
       return { key: key(w), workItemId: w.id };
     }
